@@ -46,7 +46,7 @@ jobs:
     - name: Pack
       run: |
         dotnet pack src/SCSynth/SCSynth.csproj -c Release --no-build -o package -p:NuspecFile=../../deployment/VL.SCSynth.nuspec
-        unzip -l package/*.nupkg
+        /c/Windows/System32/tar.exe -tf package/*.nupkg
 
     - name: Publish to nuget.org
       if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
