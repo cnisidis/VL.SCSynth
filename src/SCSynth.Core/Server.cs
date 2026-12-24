@@ -34,22 +34,27 @@ public sealed class Server : IAsyncDisposable
     static readonly TimeSpan ReplyTimeout = TimeSpan.FromSeconds(5);
 
     readonly Socket _socket;
-    readonly ServerProcess? _process;
+    readonly IPEndPoint _address;
+    readonly ServerOptions _options;
+    readonly bool _isOwn;
+    ServerProcess? _process;
     readonly bool _isLocal;
     readonly OscWriter _writer = new();
     readonly Dictionary<int, Node> _nodes = [];
-    readonly HashSet<string> _synthDefs = [];
+    readonly Dictionary<string, SynthDef> _synthDefs = [];
     readonly List<Request> _requests = [];
     readonly SemaphoreSlim _loading = new(1);
     int _bundleDepth;
     int _firstNodeId, _nextNodeId;
     int _nextSync;
     Group? _root;
-    volatile bool _closed;
+    volatile bool _closed, _running;
 
-    Server(IPEndPoint address, ServerProcess? process)
+    Server(IPEndPoint address, ServerOptions options, bool isOwn)
     {
-        _process = process;
+        _address = address;
+        _options = options;
+        _isOwn = isOwn;
         _isLocal = IPAddress.IsLoopback(address.Address);
         _socket = new Socket(address.AddressFamily, SocketType.Dgram, ProtocolType.Udp)
         {
@@ -61,8 +66,30 @@ public sealed class Server : IAsyncDisposable
         new Thread(Receive) { IsBackground = true, Name = "scsynth replies" }.Start();
     }
 
-    /// <summary>Everything this program makes on the server is inside this group.</summary>
+    /// <summary>
+    /// Everything this program makes on the server is inside this group. After <see cref="RestartAsync"/> it is a new one.
+    /// </summary>
     public Group Root => _root!;
+
+    /// <summary>The outputs of the audio device.</summary>
+    public AudioBus Outputs { get; private set; } = null!;
+
+    /// <summary>The inputs of the audio device.</summary>
+    public AudioBus Inputs { get; private set; } = null!;
+
+    /// <summary>The sample buffers of this program.</summary>
+    public SampleBuffers Buffers { get; private set; } = null!;
+
+    NumberPool AudioBuses { get; set; } = null!;
+    NumberPool ControlBuses { get; set; } = null!;
+
+    /// <summary>Takes free audio channels, to send audio from one synth to another.</summary>
+    /// <exception cref="ScException">Not enough channels are free.</exception>
+    public AudioBus AllocateAudioBus(int channels = 1) => new(this, AudioBuses, AudioBuses.Take(channels), channels);
+
+    /// <summary>Takes free control channels. They keep the last value of whoever used them before.</summary>
+    /// <exception cref="ScException">Not enough channels are free.</exception>
+    public ControlBus AllocateControlBus(int channels = 1) => new(this, ControlBuses, ControlBuses.Take(channels), channels);
 
     /// <summary>
     /// How far ahead of time commands are sent. With 0 they happen when they arrive, at the start of the next block. With a
@@ -76,11 +103,20 @@ public sealed class Server : IAsyncDisposable
     /// <summary>scsynth refused a command, such as a synth of an unknown SynthDef.</summary>
     public event Action<string>? Error;
 
-    /// <summary>A server started by this program has ended without being asked to. All nodes are gone.</summary>
+    /// <summary>
+    /// A server started by this program has ended without being asked to, with its exit code. All nodes are gone.
+    /// <see cref="RestartAsync"/> brings it back.
+    /// </summary>
     public event Action<int>? Exited;
 
-    /// <summary>Whether the connection was closed or scsynth has ended.</summary>
-    public bool IsClosed => _closed;
+    /// <summary>The server is back after <see cref="RestartAsync"/>. Nodes have to be made again.</summary>
+    public event Action? Restarted;
+
+    /// <summary>
+    /// Whether it is ready. False after scsynth has ended, during a restart, and after <see cref="DisposeAsync"/>.
+    /// A joined server that ends without a word is not noticed.
+    /// </summary>
+    public bool IsRunning => _running;
 
     internal object Gate { get; } = new();
 
@@ -93,30 +129,18 @@ public sealed class Server : IAsyncDisposable
     {
         options ??= new();
         var address = new IPEndPoint(IPAddress.TryParse(options.BindAddress, out var bind) && !bind.Equals(IPAddress.Any) ? bind : IPAddress.Loopback, options.Port);
-        if (!IsFree(address))
-            throw new ScException($"UDP port {options.Port} is taken, perhaps by another scsynth. Connect to it, or choose another port.");
-
-        var process = ServerProcess.Start(options);
-        var server = new Server(address, process) { Latency = latency };
-        process.Output += line => server.Output?.Invoke(line);
-        process.Exited += server.OnProcessExited;
+        var server = new Server(address, options, true) { Latency = latency };
         try
         {
-            var stop = DateTime.UtcNow + options.StartTimeout;
-            while (!await server.AnswersAsync(cancel).ConfigureAwait(false))
-            {
-                if (process.HasExited)
-                    throw new ScException($"scsynth ended while starting:{Environment.NewLine}{process.LastOutput}");
-                if (DateTime.UtcNow > stop)
-                    throw new ScException($"scsynth did not become ready within {options.StartTimeout.TotalSeconds:0} s:{Environment.NewLine}{process.LastOutput}");
-            }
+            await server.StartProcessAsync(cancel).ConfigureAwait(false);
             await server.JoinAsync(cancel).ConfigureAwait(false);
+            server._running = true;
             return server;
         }
         catch
         {
             server.Close();
-            process.Dispose();
+            server._process?.Dispose();
             throw;
         }
     }
@@ -125,9 +149,14 @@ public sealed class Server : IAsyncDisposable
     /// <param name="host">Name or address of its computer.</param>
     /// <param name="port">Its UDP port.</param>
     /// <param name="latency">See <see cref="Latency"/>.</param>
+    /// <param name="startedWith">
+    /// How it was started, as far as it is known. Only the numbers of inputs, outputs, buses and buffers matter: without them,
+    /// those that scsynth has by default are assumed.
+    /// </param>
     /// <param name="cancel">Stops waiting.</param>
     /// <exception cref="ScException">Nothing answers there.</exception>
-    public static async Task<Server> ConnectAsync(string host = "127.0.0.1", int port = 57110, TimeSpan latency = default, CancellationToken cancel = default)
+    public static async Task<Server> ConnectAsync(string host = "127.0.0.1", int port = 57110, TimeSpan latency = default,
+        ServerOptions? startedWith = null, CancellationToken cancel = default)
     {
         IPAddress address;
         try
@@ -138,13 +167,12 @@ public sealed class Server : IAsyncDisposable
         {
             throw new ScException($"The address of '{host}' was not found.", e);
         }
-        var server = new Server(new(address, port), null) { Latency = latency };
+        var server = new Server(new(address, port), startedWith ?? new(), false) { Latency = latency };
         try
         {
-            for (int attempt = 0; !await server.AnswersAsync(cancel).ConfigureAwait(false); attempt++)
-                if (attempt == 10)
-                    throw new ScException($"No scsynth answers at {host}, UDP port {port}.");
+            await server.FindAsync(cancel).ConfigureAwait(false);
             await server.JoinAsync(cancel).ConfigureAwait(false);
+            server._running = true;
             return server;
         }
         catch
@@ -154,10 +182,48 @@ public sealed class Server : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Ends scsynth if it still runs, and starts it again in the same way. A server that was joined is not ended, only joined
+    /// again. SynthDefs and buffers are loaded again; buses and buffers keep their numbers. Nodes are gone: a
+    /// <see cref="Trees.NodeTree"/> makes its own again, others have to be made again on <see cref="Restarted"/>.
+    /// </summary>
+    /// <exception cref="ScException">It can't be started or found. It can be tried again.</exception>
+    public async Task RestartAsync(CancellationToken cancel = default)
+    {
+        ObjectDisposedException.ThrowIf(_closed, this);
+        await _loading.WaitAsync(cancel).ConfigureAwait(false);
+        try
+        {
+            if (_running)
+                await LeaveAsync().ConfigureAwait(false);
+            EndAll("The server is restarting.");
+            if (_isOwn)
+            {
+                await EndProcessAsync().ConfigureAwait(false);
+                await StartProcessAsync(cancel).ConfigureAwait(false);
+            }
+            else
+                await FindAsync(cancel).ConfigureAwait(false);
+            await JoinAsync(cancel).ConfigureAwait(false);
+
+            SynthDef[] defs;
+            lock (Gate)
+                defs = [.. _synthDefs.Values];
+            await SendSynthDefsAsync(defs, cancel).ConfigureAwait(false);
+            await Buffers.FillAgainAsync(Report, cancel).ConfigureAwait(false);
+            _running = true;
+        }
+        finally
+        {
+            _loading.Release();
+        }
+        Restarted?.Invoke();
+    }
+
     /// <summary>Asks scsynth for its load and counts.</summary>
     public async Task<ServerStatus> GetStatusAsync(CancellationToken cancel = default)
     {
-        var m = await AskAsync("/status", null, r => r.Address == "/status.reply", ReplyTimeout, cancel).ConfigureAwait(false);
+        var m = await AskAsync("/status", null, r => r.Address == "/status.reply", cancel).ConfigureAwait(false);
         return new(m.Int(1), m.Int(2), m.Int(3), m.Int(4), (float)m.Number(5), (float)m.Number(6), m.Number(7), m.Number(8));
     }
 
@@ -167,7 +233,7 @@ public sealed class Server : IAsyncDisposable
         if (Latency > TimeSpan.Zero)
             await Task.Delay(Latency, cancel).ConfigureAwait(false);
         var id = Interlocked.Increment(ref _nextSync);
-        await AskAsync("/sync", w => w.Add(id), r => r.Address == "/synced" && r.Int(0) == id, ReplyTimeout, cancel).ConfigureAwait(false);
+        await AskAsync("/sync", w => w.Add(id), r => r.Address == "/synced" && r.Int(0) == id, cancel).ConfigureAwait(false);
     }
 
     /// <summary>Loads the first SynthDef of a compiled file (.scsyndef).</summary>
@@ -183,20 +249,10 @@ public sealed class Server : IAsyncDisposable
     /// <summary>Sends SynthDefs to scsynth and returns once they can be used. One with the same name is replaced.</summary>
     public async Task LoadSynthDefsAsync(IReadOnlyList<SynthDef> defs, CancellationToken cancel = default)
     {
-        // scsynth doesn't say which one an answer is for, so there is only one at a time.
         await _loading.WaitAsync(cancel).ConfigureAwait(false);
         try
         {
-            foreach (var def in defs)
-            {
-                var bytes = SynthDefFile.Write(def);
-                if (bytes.Length <= LongestPacket)
-                    await AskAsync("/d_recv", w => w.Add(bytes), IsDone("/d_recv"), ReplyTimeout, cancel).ConfigureAwait(false);
-                else
-                    await LoadThroughFileAsync(def, bytes, cancel).ConfigureAwait(false);
-                lock (Gate)
-                    _synthDefs.Add(def.Name);
-            }
+            await SendSynthDefsAsync(defs, cancel).ConfigureAwait(false);
         }
         finally
         {
@@ -236,38 +292,39 @@ public sealed class Server : IAsyncDisposable
     /// </summary>
     public async ValueTask DisposeAsync()
     {
-        if (!_closed)
-        {
-            try
-            {
-                if (_process is not null)
-                {
-                    _process.Exited -= OnProcessExited;
-                    await AskAsync("/quit", null, IsDone("/quit"), TimeSpan.FromSeconds(1), default).ConfigureAwait(false);
-                }
-                else
-                {
-                    Root.Free();
-                    await SyncAsync().ConfigureAwait(false);
-                    await AskAsync("/notify", w => w.Add(0), IsDone("/notify"), TimeSpan.FromSeconds(1), default).ConfigureAwait(false);
-                }
-            }
-            catch (Exception e) when (e is ScException or ObjectDisposedException)
-            {
-                // It doesn't answer any more.
-            }
-            Close();
-        }
-        if (_process is not null)
-        {
-            await _process.WaitForExitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
-            _process.Dispose();
-        }
+        if (_closed)
+            return;
+        if (_running)
+            await LeaveAsync().ConfigureAwait(false);
+        Close();
+        await EndProcessAsync().ConfigureAwait(false);
+    }
+
+    // ---- For buses, buffers and trees.
+
+    internal string PathOnServer(string path) => _isLocal ? Path.GetFullPath(path) : path;
+
+    /// <summary>Sends a command at once, past any bundle and latency.</summary>
+    internal void SendNow(string address, Action<OscWriter>? addArguments)
+    {
+        var writer = new OscWriter();
+        writer.Begin(address);
+        addArguments?.Invoke(writer);
+        writer.End();
+        Send(writer.Written.Span);
+    }
+
+    internal void Report(string error) => Error?.Invoke(error);
+
+    internal bool IsNewest(SynthDef def)
+    {
+        lock (Gate)
+            return _synthDefs.GetValueOrDefault(def.Name) == def;
     }
 
     // ---- For nodes. All of these need the lock on Gate.
 
-    internal bool IsLoaded(SynthDef def) => _synthDefs.Contains(def.Name);
+    internal bool IsLoaded(SynthDef def) => _synthDefs.ContainsKey(def.Name);
 
     internal int Register(Node node)
     {
@@ -322,7 +379,7 @@ public sealed class Server : IAsyncDisposable
     {
         try
         {
-            await AskAsync("/status", null, r => r.Address == "/status.reply", TimeSpan.FromMilliseconds(200), cancel).ConfigureAwait(false);
+            await AskAsync("/status", null, r => r.Address == "/status.reply", cancel, TimeSpan.FromMilliseconds(200)).ConfigureAwait(false);
             return true;
         }
         catch (ScException)
@@ -331,15 +388,108 @@ public sealed class Server : IAsyncDisposable
         }
     }
 
+    async Task StartProcessAsync(CancellationToken cancel)
+    {
+        if (!IsFree(_address))
+            throw new ScException($"UDP port {_address.Port} is taken, perhaps by another scsynth. Connect to it, or choose another port.");
+        var process = _process = ServerProcess.Start(_options);
+        process.Output += line => Output?.Invoke(line);
+        process.Exited += OnProcessExited;
+        var stop = DateTime.UtcNow + _options.StartTimeout;
+        while (!await AnswersAsync(cancel).ConfigureAwait(false))
+        {
+            if (process.HasExited)
+                throw new ScException($"scsynth ended while starting:{Environment.NewLine}{process.LastOutput}");
+            if (DateTime.UtcNow > stop)
+                throw new ScException($"scsynth did not become ready within {_options.StartTimeout.TotalSeconds:0} s:{Environment.NewLine}{process.LastOutput}");
+        }
+    }
+
+    async Task EndProcessAsync()
+    {
+        if (_process is null)
+            return;
+        _process.Exited -= OnProcessExited;
+        await _process.WaitForExitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+        _process.Dispose();
+        _process = null;
+    }
+
+    async Task FindAsync(CancellationToken cancel)
+    {
+        for (int attempt = 0; !await AnswersAsync(cancel).ConfigureAwait(false); attempt++)
+            if (attempt == 10)
+                throw new ScException($"No scsynth answers at {_address.Address}, UDP port {_address.Port}.");
+    }
+
+    // Asks an own server to quit, and leaves another one clean.
+    async Task LeaveAsync()
+    {
+        _running = false;
+        try
+        {
+            if (_isOwn)
+                await AskAsync("/quit", null, IsDone("/quit"), default, TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+            else
+            {
+                Root.Free();
+                await SyncAsync().ConfigureAwait(false);
+                await AskAsync("/notify", w => w.Add(0), IsDone("/notify"), default, TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+            }
+        }
+        catch (Exception e) when (e is ScException or ObjectDisposedException)
+        {
+            // It doesn't answer any more.
+        }
+    }
+
     async Task JoinAsync(CancellationToken cancel)
     {
-        var reply = await AskAsync("/notify", w => w.Add(1), IsDone("/notify"), ReplyTimeout, cancel).ConfigureAwait(false);
+        var reply = await AskAsync("/notify", w => w.Add(1), IsDone("/notify"), cancel).ConfigureAwait(false);
         lock (Gate)
         {
-            _firstNodeId = _nextNodeId = (reply.Int(1) << 26) + 1000;
+            var firstNodeId = (reply.Int(1) << 26) + 1000;
+            if (firstNodeId != _firstNodeId)
+                _firstNodeId = _nextNodeId = firstNodeId;
+            if (Buffers is null)
+                Divide(reply.Int(1), Math.Max(1, reply.Int(2)));
             _root = new Group(this, null);
         }
         await SyncAsync(cancel).ConfigureAwait(false);
+    }
+
+    // Which buses and buffers are this program's own, by the same rule for all programs.
+    void Divide(int program, int programs)
+    {
+        // What scsynth has if it isn't told.
+        int outputs = _options.Outputs ?? 8, inputs = _options.Inputs ?? 8;
+        int audio = _options.AudioBuses ?? 1024, control = _options.ControlBuses ?? 16384, buffers = _options.Buffers ?? 1024;
+
+        NumberPool Share(string what, int first, int end)
+        {
+            var share = Math.Max(0, end - first) / programs;
+            return new(what, first + program * share, share);
+        }
+        Outputs = new(this, null, 0, outputs);
+        Inputs = new(this, null, outputs, inputs);
+        AudioBuses = Share("audio bus channels", outputs + inputs, audio);
+        ControlBuses = Share("control bus channels", 0, control);
+        Buffers = new(this, Share("buffers", 0, buffers));
+    }
+
+    // scsynth doesn't say which SynthDef an answer is for, so only one is on its way at a time.
+    async Task SendSynthDefsAsync(IReadOnlyList<SynthDef> defs, CancellationToken cancel)
+    {
+        foreach (var def in defs)
+        {
+            var bytes = SynthDefFile.Write(def);
+            if (bytes.Length <= LongestPacket)
+                await AskAsync("/d_recv", w => w.Add(bytes), IsDone("/d_recv"), cancel).ConfigureAwait(false);
+            else
+                await LoadThroughFileAsync(def, bytes, cancel).ConfigureAwait(false);
+            lock (Gate)
+                _synthDefs[def.Name] = def;
+        }
     }
 
     async Task LoadThroughFileAsync(SynthDef def, byte[] bytes, CancellationToken cancel)
@@ -350,7 +500,7 @@ public sealed class Server : IAsyncDisposable
         try
         {
             await File.WriteAllBytesAsync(path, bytes, cancel).ConfigureAwait(false);
-            await AskAsync("/d_load", w => w.Add(path), IsDone("/d_load"), ReplyTimeout, cancel).ConfigureAwait(false);
+            await AskAsync("/d_load", w => w.Add(path), IsDone("/d_load"), cancel).ConfigureAwait(false);
         }
         finally
         {
@@ -359,21 +509,17 @@ public sealed class Server : IAsyncDisposable
     }
 
     /// <summary>Sends a command at once, past any bundle and latency, and returns its answer.</summary>
-    async Task<OscMessage> AskAsync(string address, Action<OscWriter>? addArguments, Func<OscMessage, bool> isAnswer, TimeSpan timeout, CancellationToken cancel)
+    internal async Task<OscMessage> AskAsync(string address, Action<OscWriter>? addArguments, Func<OscMessage, bool> isAnswer,
+        CancellationToken cancel, TimeSpan? timeout = null, int? buffer = null)
     {
         ObjectDisposedException.ThrowIf(_closed, this);
-        var writer = new OscWriter();
-        writer.Begin(address);
-        addArguments?.Invoke(writer);
-        writer.End();
-
-        var request = new Request(address, isAnswer);
+        var request = new Request(address, isAnswer, buffer);
         lock (_requests)
             _requests.Add(request);
         try
         {
-            Send(writer.Written.Span);
-            return await request.Answer.Task.WaitAsync(timeout, cancel).ConfigureAwait(false);
+            SendNow(address, addArguments);
+            return await request.Answer.Task.WaitAsync(timeout ?? ReplyTimeout, cancel).ConfigureAwait(false);
         }
         catch (TimeoutException e)
         {
@@ -450,7 +596,7 @@ public sealed class Server : IAsyncDisposable
         var failed = message.Address == "/fail";
         Request? request;
         lock (_requests)
-            request = _requests.Find(r => failed ? r.Address == message.Text(0) : r.IsAnswer(message));
+            request = _requests.Find(r => failed ? r.IsRefusedBy(message) : r.IsAnswer(message));
         if (request is not null)
         {
             if (failed)
@@ -505,32 +651,42 @@ public sealed class Server : IAsyncDisposable
 
     void OnProcessExited(int exitCode)
     {
-        if (_closed)
+        // While it starts or quits, whoever waits for it finds out.
+        if (!_running)
             return;
-        Close();
+        EndAll("scsynth has ended.");
         Exited?.Invoke(exitCode);
     }
 
-    void Close()
+    void EndAll(string reason)
     {
         Action? raise = null;
         lock (Gate)
         {
-            if (_closed)
-                return;
-            _closed = true;
+            _running = false;
             foreach (var node in _nodes.Values.ToArray())
                 raise += node.End();
         }
-        _socket.Dispose();
         lock (_requests)
             foreach (var request in _requests)
-                request.Answer.TrySetException(new ScException("The connection to scsynth was closed."));
+                request.Answer.TrySetException(new ScException(reason));
         raise?.Invoke();
     }
 
-    sealed record Request(string Address, Func<OscMessage, bool> IsAnswer)
+    void Close()
     {
+        _closed = true;
+        EndAll("The connection to scsynth was closed.");
+        _socket.Dispose();
+    }
+
+    sealed record Request(string Address, Func<OscMessage, bool> IsAnswer, int? Buffer)
+    {
+        // For buffers, scsynth says which one it was about.
+        public bool IsRefusedBy(OscMessage fail) =>
+            fail.Text(0) == Address && (Buffer is null || fail.Arguments.Count < 3 || fail.Int(2) == Buffer);
+
+
         public TaskCompletionSource<OscMessage> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 }

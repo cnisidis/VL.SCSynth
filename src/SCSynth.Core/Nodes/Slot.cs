@@ -13,11 +13,9 @@ namespace SCSynth.Nodes;
 public sealed class Slot : Node
 {
     readonly List<Synth> _synths = [];
-    readonly Group _parent;
 
     internal Slot(Server server, Group parent, int maxSynths) : base(server, parent)
     {
-        _parent = parent;
         MaxSynths = maxSynths;
         const int toTail = 1;
         server.Command("/g_new").Add(Id).Add(toTail).Add(parent.Id);
@@ -37,16 +35,21 @@ public sealed class Slot : Node
         }
     }
 
+    internal int Count => _synths.Count;
+
     /// <summary>Starts a synth. If the slot is full, the oldest one is freed.</summary>
     /// <param name="def">What to make it from. It must be loaded.</param>
     /// <param name="values">Controls that start with another value than the default.</param>
-    public Synth Play(SynthDef def, params (string Control, float Value)[] values)
+    public Synth Play(SynthDef def, params (string Control, float Value)[] values) =>
+        Play(def, Synth.ToSettings(values));
+
+    internal Synth Play(SynthDef def, List<Setting> settings)
     {
         lock (Server.Gate)
         {
             if (State == NodeState.Ended || IsInsideFreed)
                 throw new InvalidOperationException("The slot was freed.");
-            var synth = new Synth(Server, null, this, def, values);
+            var synth = new Synth(Server, null, this, def, settings);
             if (_synths.Count >= MaxSynths)
             {
                 var oldest = _synths[0];
@@ -70,12 +73,12 @@ public sealed class Slot : Node
 
     internal override Action? Handle(string message)
     {
-        if (message != "/n_end" || IsInsideFreed || _parent.State == NodeState.Ended)
+        if (message != "/n_end" || IsInsideFreed || Parent!.State == NodeState.Ended)
             return base.Handle(message);
 
         // One of its synths freed the group (done action 14). Synths that were on their way have been refused: the server
         // confirms or refuses in the order it was asked, so those that have not started yet are sent again.
-        _parent.MakeAgain(this);
+        Parent.MakeAgain(this);
         State = NodeState.Starting;
         Action? raise = null;
         foreach (var synth in _synths.Where(s => s.State == NodeState.Starting).ToArray())
@@ -85,7 +88,7 @@ public sealed class Slot : Node
 
     internal override Action? End()
     {
-        _parent.Remove(this);
+        Parent?.Remove(this);
         return base.End();
     }
 }

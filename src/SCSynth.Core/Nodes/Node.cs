@@ -31,7 +31,9 @@ public abstract class Node
     public int Id { get; }
 
     /// <summary>The group it is in. Null for <see cref="Server.Root"/>, and for a synth that is in a slot.</summary>
-    public Group? Parent { get; }
+    public Group? Parent { get; private set; }
+
+    internal void MoveTo(Group parent) => Parent = parent;
 
     /// <summary>Where it is in its life.</summary>
     public NodeState State { get; private protected set; }
@@ -68,6 +70,37 @@ public abstract class Node
         }
     }
 
+    /// <summary>
+    /// Lets a control follow a bus. An array control follows as many channels as the bus has. For a group or slot, of all
+    /// synths inside.
+    /// </summary>
+    /// <param name="control">The control.</param>
+    /// <param name="bus">The bus. An <see cref="AudioBus"/> needs a control for audio (an a_ argument) to be exact to the sample.</param>
+    public virtual void Map(string control, Bus bus)
+    {
+        lock (Server.Gate)
+        {
+            if (State == NodeState.Ended)
+                return;
+            Server.Command(bus is AudioBus ? "/n_mapan" : "/n_mapn").Add(Id).Add(control).Add(bus.Index).Add(bus.Channels);
+            Server.EndCommand();
+        }
+    }
+
+    /// <summary>Ends <see cref="Map"/>. The control keeps the last value it had been set to.</summary>
+    /// <param name="control">The control.</param>
+    /// <param name="channels">How many values of an array control.</param>
+    public virtual void Unmap(string control, int channels = 1)
+    {
+        lock (Server.Gate)
+        {
+            if (State == NodeState.Ended)
+                return;
+            Server.Command("/n_mapn").Add(Id).Add(control).Add(-1).Add(channels);
+            Server.EndCommand();
+        }
+    }
+
     /// <summary>Stops calculating it, and keeps it.</summary>
     public void Pause() => Run(false);
 
@@ -80,6 +113,7 @@ public abstract class Node
         lock (Server.Gate)
         {
             IsFreed = true;
+            Parent?.Remove(this);
             if (State == NodeState.Ended)
                 return;
             Server.Command("/n_free").Add(Id);

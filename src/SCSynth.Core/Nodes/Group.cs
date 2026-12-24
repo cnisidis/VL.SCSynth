@@ -11,7 +11,7 @@ namespace SCSynth.Nodes;
 /// </remarks>
 public sealed class Group : Node
 {
-    const int ToHead = 0, ToTail = 1, After = 3;
+    const int ToHead = 0, ToTail = 1;
     readonly List<Node> _children = [];
 
     internal Group(Server server, Group? parent) : base(server, parent)
@@ -64,7 +64,7 @@ public sealed class Group : Node
         lock (Server.Gate)
         {
             ThrowIfEnded();
-            return new Synth(Server, this, null, def, values);
+            return new Synth(Server, this, null, def, Synth.ToSettings(values));
         }
     }
 
@@ -82,24 +82,52 @@ public sealed class Group : Node
             var ordered = children.ToArray();
             _children.Clear();
             _children.AddRange(ordered);
-            var command = Server.Command("/n_order").Add(ToHead).Add(Id);
-            foreach (var child in ordered)
-                command.Add(child.Id);
-            Server.EndCommand();
+            SendOrder();
         }
+    }
+
+    // Whether these are its first children, in this order.
+    internal bool StartsWith(IReadOnlyList<Node> nodes)
+    {
+        if (nodes.Count > _children.Count)
+            return false;
+        for (int i = 0; i < nodes.Count; i++)
+            if (_children[i] != nodes[i])
+                return false;
+        return true;
+    }
+
+    // Makes these its first children, wherever they were before. What they contain goes on playing.
+    internal void Arrange(IReadOnlyList<Node> nodes)
+    {
+        foreach (var node in nodes)
+        {
+            node.Parent?.Remove(node);
+            node.MoveTo(this);
+        }
+        _children.InsertRange(0, nodes);
+        SendOrder();
     }
 
     internal void Remove(Node child) => _children.Remove(child);
 
-    // Makes the group of a slot again, at the place it had.
+    // Makes the group of a slot again, at the place it had. Its neighbours may be gone at this moment too, so the whole order
+    // is sent. The server skips those that are missing.
     internal void MakeAgain(Slot slot)
     {
-        var index = _children.IndexOf(slot);
-        var command = Server.Command("/g_new").Add(slot.Id);
-        if (index > 0)
-            command.Add(After).Add(_children[index - 1].Id);
-        else
-            command.Add(ToHead).Add(Id);
+        using var together = Server.Bundle();
+        Server.Command("/g_new").Add(slot.Id).Add(ToTail).Add(Id);
+        Server.EndCommand();
+        SendOrder();
+    }
+
+    void SendOrder()
+    {
+        if (_children.Count == 0)
+            return;
+        var command = Server.Command("/n_order").Add(ToHead).Add(Id);
+        foreach (var child in _children)
+            command.Add(child.Id);
         Server.EndCommand();
     }
 

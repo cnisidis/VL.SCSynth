@@ -33,7 +33,7 @@ public sealed class ServerFixture : IAsyncLifetime
         if (ServerProcess.Find() is null)
             return;
         _server = await Server.StartAsync(new ServerOptions { Port = Port });
-        foreach (var name in new[] { "ping1", "ping2", "ping14", "held", "drone", "mixed" })
+        foreach (var name in new[] { "ping1", "ping2", "ping14", "held", "drone", "mixed", "relay", "relay2" })
             Defs[name] = await _server.LoadSynthDefAsync(SynthDefTests.PathOf(name));
     }
 
@@ -44,10 +44,12 @@ public sealed class ServerFixture : IAsyncLifetime
     }
 
     /// <summary>Asks scsynth itself what is in a group, over a connection of its own.</summary>
-    public async Task<ServerNode> TreeOf(int group)
+    public Task<ServerNode> TreeOf(int group) => TreeOf(Server, group);
+
+    public static async Task<ServerNode> TreeOf(Server server, int group, int port = Port)
     {
-        await Server.SyncAsync();
-        var reply = Ask("/g_queryTree", group, 1);
+        await server.SyncAsync();
+        var reply = Ask(port, "/g_queryTree", group, 1);
         int at = 1;
         return Read(ref at);
 
@@ -73,11 +75,11 @@ public sealed class ServerFixture : IAsyncLifetime
         }
     }
 
-    public static OscMessage Ask(string address, params int[] arguments)
+    public static OscMessage Ask(int port, string address, params int[] arguments)
     {
         using var client = new UdpClient();
         client.Client.ReceiveTimeout = 2000;
-        client.Connect("127.0.0.1", Port);
+        client.Connect("127.0.0.1", port);
         var writer = new OscWriter();
         writer.Begin(address);
         foreach (var argument in arguments)

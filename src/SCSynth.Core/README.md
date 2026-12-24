@@ -30,6 +30,29 @@ server.Root.Order([effect, instrument]);         // what plays goes on playing
 - `using (server.Bundle())` sends several changes together, so that they happen in the same block.
 - `SynthDefFile` reads and writes `.scsyndef` files, with array controls, variants and several SynthDefs in one file.
 
+- `server.AllocateAudioBus(2)`, `server.AllocateControlBus()` and `server.Buffers.ReadAsync("kick.wav")` can be used as
+  the value of a control: `AddSynth(def, ("out", bus))`. `synth.Map("freq", controlBus)` lets a control follow a bus.
+- After `Server.Exited`, `server.RestartAsync()` starts scsynth again and loads SynthDefs and buffers again.
+
+## A tree that somebody else decides
+
+`NodeTree` is meant for a patch that is evaluated in every frame. It compares the wanted tree with the server and sends only
+what differs. Synths go on playing when they are moved, and after a restart the whole tree is made again.
+
+```csharp
+using SCSynth.Trees;
+
+var tree = new NodeTree(server);
+var kick = new TreeSynth(kickDef);                     // a new synth for each Play
+var reverb = new TreeSynth(reverbDef) { Hold = true }; // one synth, for as long as Hold is on
+
+// in every frame
+kick.Set("freq", 60);
+if (beat)
+    kick.Play();
+tree.Update([kick, reverb]);
+```
+
 ## Tests
 
 `dotnet test tests/SCSynth.Core.Tests`. The tests with a server are skipped if scsynth is not found. On Linux they need a

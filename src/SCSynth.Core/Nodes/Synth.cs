@@ -8,10 +8,10 @@ public sealed class Synth : Node
     readonly Slot? _slot;
     readonly int _target;
     // Kept until the server has confirmed the synth, in case its slot has to send it again.
-    List<(string Control, float[] Values)>? _settings = [];
+    List<Setting>? _settings;
     bool _release;
 
-    internal Synth(Server server, Group? parent, Slot? slot, SynthDef def, ReadOnlySpan<(string Control, float Value)> values)
+    internal Synth(Server server, Group? parent, Slot? slot, SynthDef def, List<Setting> settings)
         : base(server, parent)
     {
         if (!server.IsLoaded(def))
@@ -22,9 +22,16 @@ public sealed class Synth : Node
         Def = def;
         _slot = slot;
         _target = slot?.Id ?? parent!.Id;
-        foreach (var (control, value) in values)
-            _settings.Add((control, [value]));
+        _settings = settings;
         Send();
+    }
+
+    internal static List<Setting> ToSettings(ReadOnlySpan<(string Control, float Value)> values)
+    {
+        var settings = new List<Setting>(values.Length);
+        foreach (var (control, value) in values)
+            settings.Add(new(control, [value]));
+        return settings;
     }
 
     /// <summary>What it was made from.</summary>
@@ -44,7 +51,7 @@ public sealed class Synth : Node
         lock (Server.Gate)
         {
             if (State == NodeState.Starting)
-                _settings?.Add((control, [value]));
+                _settings?.Add(new(control, [value]));
             base.Set(control, value);
         }
     }
@@ -55,8 +62,30 @@ public sealed class Synth : Node
         lock (Server.Gate)
         {
             if (State == NodeState.Starting)
-                _settings?.Add((control, values.ToArray()));
+                _settings?.Add(new(control, values.ToArray()));
             base.Set(control, values);
+        }
+    }
+
+    /// <inheritdoc/>
+    public override void Map(string control, Bus bus)
+    {
+        lock (Server.Gate)
+        {
+            if (State == NodeState.Starting)
+                _settings?.Add(new(control, [], bus));
+            base.Map(control, bus);
+        }
+    }
+
+    /// <inheritdoc/>
+    public override void Unmap(string control, int channels = 1)
+    {
+        lock (Server.Gate)
+        {
+            if (State == NodeState.Starting)
+                _settings?.RemoveAll(s => s.Control == control && s.Bus is not null);
+            base.Unmap(control, channels);
         }
     }
 
@@ -111,12 +140,21 @@ public sealed class Synth : Node
         using var together = Server.Bundle();
         const int toTail = 1;
         var command = Server.Command("/s_new").Add(Def.Name).Add(Id).Add(toTail).Add(_target);
-        foreach (var (control, values) in _settings!)
-            if (values.Length == 1)
-                command.Add(control).Add(values[0]);
+        // Single values go along with the synth, up to the first setting that needs a command of its own.
+        int i = 0;
+        for (; i < _settings!.Count && _settings[i] is { Bus: null, Values.Length: 1 } setting; i++)
+            command.Add(setting.Control).Add(setting.Values[0]);
         Server.EndCommand();
-        foreach (var (control, values) in _settings)
-            if (values.Length != 1)
+        for (; i < _settings.Count; i++)
+        {
+            var (control, values, bus) = _settings[i];
+            if (bus is not null)
+                base.Map(control, bus);
+            else
                 base.Set(control, values);
+        }
     }
 }
+
+/// <summary>What a control is set to: its values, or a bus that it follows.</summary>
+internal readonly record struct Setting(string Control, float[] Values, Bus? Bus = null);

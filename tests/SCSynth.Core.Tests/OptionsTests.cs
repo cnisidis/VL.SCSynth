@@ -4,7 +4,7 @@ public class OptionsTests
 {
     [Fact]
     public void LeavesOutWhatIsNotSet() =>
-        Assert.Equal(["-u", "57110", "-B", "127.0.0.1", "-D", "0", "-R", "0"], new ServerOptions().ToArguments());
+        Assert.Equal(["-u", "57110", "-B", "127.0.0.1", "-l", "4", "-D", "0", "-R", "0"], new ServerOptions().ToArguments());
 
     [Fact]
     public void PassesDeviceNamesWithSpacesAsOneArgument()

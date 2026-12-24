@@ -9,6 +9,9 @@ SynthDef(\held, { |freq=440, gate=1, amp=0.5| SinOsc.ar(freq) * amp * EnvGen.kr(
 SynthDef(\drone, { |freq=440| SinOsc.ar(freq) }).writeDefFile(dir);
 // t_ and i_ arguments are moved to the front of the values, but not of the names; freqs is an array
 SynthDef(\mixed, { |amp=0.5, freqs=#[100, 200, 300], t_trig=0.25, i_bus=7, rate=1.5| SinOsc.ar(freqs * rate) * amp * Decay.kr(t_trig) * In.ar(i_bus) }).writeDefFile(dir);
+// These write their control to a control bus, to see from outside what a synth receives
+SynthDef(\relay, { |value=0, out=0| Out.kr(out, value) }).writeDefFile(dir);
+SynthDef(\relay2, { |values=#[0, 0], out=0| Out.kr(out, values) }).writeDefFile(dir);
 multi = [
 	SynthDef(\first, { |freq=440, amp=0.5| SinOsc.ar(freq) * amp }, variants: (low: [freq: 110], high: [freq: 880, amp: 0.1])),
 	SynthDef(\second, { |freq=220| Saw.ar(freq) })

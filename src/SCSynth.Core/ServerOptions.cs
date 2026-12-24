@@ -21,6 +21,11 @@ public sealed record ServerOptions
     /// <summary>Number of audio outputs.</summary>
     public int? Outputs { get; init; }
 
+    /// <summary>
+    /// How many programs can use the server at the same time, this one included. Buses and buffers are divided evenly between them.
+    /// </summary>
+    public int MaxPrograms { get; init; } = 4;
+
     /// <summary>Sample rate in Hz.</summary>
     public int? SampleRate { get; init; }
 
@@ -75,6 +80,7 @@ public sealed record ServerOptions
         Add("-H", Device);
         Add("-i", Inputs);
         Add("-o", Outputs);
+        Add("-l", MaxPrograms);
         Add("-S", SampleRate);
         Add("-Z", HardwareBufferSize);
         Add("-z", BlockSize);

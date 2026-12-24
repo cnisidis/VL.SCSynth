@@ -46,7 +46,7 @@ public class ServerTests(ServerFixture fixture)
         var theirs = second.Root.AddSynth(fixture.Defs["drone"]);
         await ServerFixture.Until(() => mine.State == NodeState.Running && theirs.State == NodeState.Running);
         await second.DisposeAsync();
-        Assert.True(second.IsClosed);
+        Assert.False(second.IsRunning);
         Assert.Equal(NodeState.Ended, theirs.State);
         Assert.DoesNotContain(second.Root.Id, (await fixture.TreeOf(0)).ChildIds);
         Assert.Equal(NodeState.Running, mine.State);
@@ -122,7 +122,7 @@ public class ServerTests(ServerFixture fixture)
             other.Send(writer.Written.Span);
         }
         await exited.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.True(server.IsClosed);
+        Assert.False(server.IsRunning);
         Assert.Equal(NodeState.Ended, slot.State);
         slot.Free();
     }
