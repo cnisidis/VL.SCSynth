@@ -135,6 +135,20 @@ Usually this fixes the problem if not then try Reboot you computer, if the probl
 
 
 
+# Releasing
+
+Pushing to `main` builds and packs, but does not publish. To publish to nuget.org:
+
+1. Set the new version in `deployment/VL.SCSynth.nuspec` and merge it to `main`.
+2. Tag that commit with the same version and push the tag:
+
+```sh
+git tag v0.0.6-alpha
+git push origin v0.0.6-alpha
+```
+
+If the tag and the version differ, nothing is published.
+
 # Sponsoring
 
 The development of this library was mainly sponsored by:

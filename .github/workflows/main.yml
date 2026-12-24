@@ -1,36 +1,55 @@
+name: build
 
-name: push_nuget
-
+# Pull requests and pushes to main only build and pack, to show that the package can be made.
+# Only a version tag (v0.0.6-alpha) publishes to nuget.org. See "Releasing" in the README.
 on:
+  pull_request:
   push:
     branches:
       - main
-    paths-ignore:
-      - README.md
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
     - name: Git Checkout
-      uses: actions/checkout@main
-    
-    - name: Setup MSBuild.exe
-      uses: microsoft/setup-msbuild@v2
+      uses: actions/checkout@v4
 
-    - name: Setup Nuget.exe
-      uses: nuget/setup-nuget@v2.0.0
-
-    - name: Publish VL Nuget
-      uses: vvvv/PublishVLNuget@1.0.43
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
       with:
+        dotnet-version: 8.0.x
 
-        # Fill the Icon file
-        icon-src: https://raw.githubusercontent.com/vvvv/PublicContent/master/nugeticon.png
-        icon-dst: ./deployment/nugeticon.png
-        # Provide the nuget key. See: https://thegraybook.vvvv.org/reference/extending/publishing.html#getting-a-nugetorg-api-key
-        csproj: csharp\SCSynth\SCSynth.csproj
-        nuspec: deployment\VL.SCSynth.nuspec
-        nuget-key: ${{ secrets.NUGET_KEY }}
+    - name: Check that the tag matches the version in the nuspec
+      if: startsWith(github.ref, 'refs/tags/')
+      run: |
+        version=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' deployment/VL.SCSynth.nuspec | tr -d '\r')
+        if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+          echo "::error::Tag $GITHUB_REF_NAME does not match version $version in deployment/VL.SCSynth.nuspec"
+          exit 1
+        fi
 
+    - name: Get the icon
+      run: curl -fsSL https://raw.githubusercontent.com/vvvv/PublicContent/master/nugeticon.png -o deployment/nugeticon.png
 
+    - name: Build
+      run: dotnet build src/SCSynth/SCSynth.csproj -c Release
+
+    - name: Pack
+      run: |
+        dotnet pack src/SCSynth/SCSynth.csproj -c Release --no-build -o package -p:NuspecFile=../../deployment/VL.SCSynth.nuspec
+        /c/Windows/System32/tar.exe -tf package/*.nupkg
+
+    - name: Publish to nuget.org
+      if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+      env:
+        NUGET_KEY: ${{ secrets.NUGET_KEY }}
+      run: dotnet nuget push package/*.nupkg --api-key "$NUGET_KEY" --source https://api.nuget.org/v3/index.json
