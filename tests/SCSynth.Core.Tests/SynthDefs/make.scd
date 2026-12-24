@@ -12,6 +12,7 @@ SynthDef(\mixed, { |amp=0.5, freqs=#[100, 200, 300], t_trig=0.25, i_bus=7, rate=
 // These write their control to a control bus, to see from outside what a synth receives
 SynthDef(\relay, { |value=0, out=0| Out.kr(out, value) }).writeDefFile(dir);
 SynthDef(\relay2, { |values=#[0, 0], out=0| Out.kr(out, values) }).writeDefFile(dir);
+SynthDef(\count, { |t_trig=0, out=0| Out.kr(out, PulseCount.kr(t_trig)) }).writeDefFile(dir);
 multi = [
 	SynthDef(\first, { |freq=440, amp=0.5| SinOsc.ar(freq) * amp }, variants: (low: [freq: 110], high: [freq: 880, amp: 0.1])),
 	SynthDef(\second, { |freq=220| Saw.ar(freq) })

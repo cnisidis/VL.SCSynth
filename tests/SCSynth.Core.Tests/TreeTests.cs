@@ -151,6 +151,56 @@ public class TreeTests : IDisposable
     }
 
     [Fact]
+    public async Task ReleaseEndsPlayedSynthsAndNotTheHeldOne()
+    {
+        var synth = New("held", true);
+        for (int i = 0; i < 3; i++)
+            synth.Play();
+        _tree.Update([synth]);
+        Assert.Equal(4, synth.Count);
+        await _server.SyncAsync();
+        synth.Release();
+        _tree.Update([synth]);
+        await ServerFixture.Until(() => synth.Count == 1);
+        _tree.Update([synth]);
+        Assert.False(synth.HasEnded);
+        synth.MaxSynths = 2;
+        for (int i = 0; i < 5; i++)
+            synth.Play();
+        _tree.Update([synth]);
+        Assert.Equal(2, synth.Count);
+    }
+
+    [Fact]
+    public async Task EachTriggerReachesTheHeldSynth()
+    {
+        var to = _server.AllocateControlBus();
+        var synth = New("count", true);
+        synth.Set("out", to);
+        _tree.Update([synth]);
+        for (int i = 1; i <= 3; i++)
+        {
+            synth.Trigger("t_trig");
+            _tree.Update([synth]);
+            await BusAndBufferTests.Becomes(to, [i]);
+        }
+        to.Free();
+    }
+
+    [Fact]
+    public async Task ItemsCanMoveToAnotherServerAfterTheFirstHasGone()
+    {
+        var synth = New("drone", true);
+        var other = await Server.ConnectAsync(port: ServerFixture.Port);
+        var tree = new NodeTree(other);
+        tree.Update([synth]);
+        await other.DisposeAsync();
+        tree.Update([]);
+        _tree.Update([synth]);
+        Assert.Equal(1, synth.Count);
+    }
+
+    [Fact]
     public async Task ControlsFollowBusesAndGoBackToValues()
     {
         var from = _server.AllocateControlBus();

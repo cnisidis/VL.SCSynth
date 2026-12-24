@@ -25,6 +25,7 @@ public sealed record ServerStatus(int UGens, int Synths, int Groups, int SynthDe
 /// <remarks>
 /// All members can be used from any thread. Events are raised on a background thread and must return quickly: until they do,
 /// nothing else arrives from the server.
+/// Commands go over UDP, which can lose packets when hundreds are sent at once. Use <see cref="Bundle"/> for many commands.
 /// </remarks>
 public sealed class Server : IAsyncDisposable
 {
@@ -625,8 +626,12 @@ public sealed class Server : IAsyncDisposable
     async Task FindFailedSynthsAsync(string reason)
     {
         (Synth Synth, int Attempt)[] waiting;
+        Slot[] lost;
         lock (Gate)
+        {
+            lost = _nodes.Values.OfType<Slot>().Where(s => s.State == NodeState.Starting).ToArray();
             waiting = _nodes.Values.OfType<Synth>().Where(s => s.State == NodeState.Starting).Select(s => (s, s.Attempt)).ToArray();
+        }
         try
         {
             await SyncAsync().ConfigureAwait(false);
@@ -634,6 +639,13 @@ public sealed class Server : IAsyncDisposable
         catch (Exception e) when (e is ScException or ObjectDisposedException)
         {
             return;
+        }
+        foreach (var slot in lost)
+        {
+            Action? raise;
+            lock (Gate)
+                raise = slot.MakeAgainIfLost();
+            raise?.Invoke();
         }
         foreach (var (synth, attempt) in waiting)
         {

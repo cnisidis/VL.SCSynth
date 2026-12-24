@@ -9,11 +9,12 @@ namespace SCSynth.Trees;
 /// </summary>
 public sealed class TreeSynth : TreeItem
 {
-    readonly int _maxSynths;
     readonly List<Value> _values = [];
+    readonly List<string> _triggers = [];
     SynthDef _def;
     Synth? _held;
-    bool _hold, _defChanged, _valuesChanged;
+    bool _hold, _defChanged, _valuesChanged, _release;
+    int _maxSynths;
     int _plays;
 
     /// <summary>Makes an item that plays nothing yet.</summary>
@@ -21,9 +22,19 @@ public sealed class TreeSynth : TreeItem
     /// <param name="maxSynths">How many synths can sound at the same time; the oldest gives way to a new one.</param>
     public TreeSynth(SynthDef def, int maxSynths = 32)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(maxSynths, 1);
         _def = def;
-        _maxSynths = maxSynths;
+        MaxSynths = maxSynths;
+    }
+
+    /// <summary>How many synths can sound at the same time; the oldest gives way to a new one.</summary>
+    public int MaxSynths
+    {
+        get => _maxSynths;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            _maxSynths = value;
+        }
     }
 
     /// <summary>What to play. With another one, a held synth is released and started again; played ones go on.</summary>
@@ -60,6 +71,19 @@ public sealed class TreeSynth : TreeItem
     /// SynthDef. A synth asked for while the server doesn't run or the SynthDef is not loaded yet is left out.
     /// </summary>
     public void Play() => _plays++;
+
+    /// <summary>
+    /// Lets all played synths end in the next update, before new ones start. Needed for SynthDefs with a gate, whose synths
+    /// sound until then.
+    /// </summary>
+    public void Release() => _release = true;
+
+    /// <summary>Sends 1 to a trigger control (a t_ argument) of the held synth, which falls back to 0 by itself.</summary>
+    public void Trigger(string control)
+    {
+        if (!_triggers.Contains(control))
+            _triggers.Add(control);
+    }
 
     /// <summary>
     /// Sets a control. The held synth follows. Played ones keep the values they started with, and new ones start with this one.
@@ -102,6 +126,7 @@ public sealed class TreeSynth : TreeItem
     internal override void Carry(NodeTree tree)
     {
         var slot = (Slot)Node!;
+        slot.MaxSynths = _maxSynths;
         var canPlay = tree.Load(_def);
 
         if (_held is { State: NodeState.Ended })
@@ -128,6 +153,11 @@ public sealed class TreeSynth : TreeItem
             _valuesChanged = false;
         }
 
+        foreach (var trigger in _triggers)
+            _held?.Set(trigger, 1);
+        if (_release)
+            slot.ReleaseAllBut(_held);
+
         if (canPlay)
         {
             if (_hold && _held is null && !HasEnded)
@@ -135,16 +165,21 @@ public sealed class TreeSynth : TreeItem
             for (; _plays > 0; _plays--)
                 slot.Play(_def, Settings());
         }
-        _plays = 0;
+        DropEvents();
     }
 
     internal void Forget()
     {
         _held = null;
-        _plays = 0;
+        DropEvents();
     }
 
-    internal void DropPlays() => _plays = 0;
+    internal void DropEvents()
+    {
+        _plays = 0;
+        _release = false;
+        _triggers.Clear();
+    }
 
     List<Setting> Settings()
     {

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RootNamespace>SCSynth.Vvvv</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- vvvv brings its own -->
+    <PackageReference Include="VL.Core" Version="2025.7.1" PrivateAssets="all" ExcludeAssets="runtime" />
+    <ProjectReference Include="../SCSynth.Core/SCSynth.Core.csproj" />
+    <InternalsVisibleTo Include="SCSynth.VL.Tests" />
+  </ItemGroup>
+
+</Project>

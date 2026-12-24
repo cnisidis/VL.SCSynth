@@ -75,6 +75,44 @@ public class ServerTests(ServerFixture fixture)
     }
 
     [Fact]
+    public async Task ASlotThatWasLostOnTheWayIsMadeAgain()
+    {
+        _ = fixture.Server;
+        // Passes packets on in both directions, but one.
+        using var inside = new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, 0));
+        using var outside = new System.Net.Sockets.UdpClient();
+        outside.Connect("127.0.0.1", ServerFixture.Port);
+        System.Net.IPEndPoint? program = null;
+        bool drop = false;
+        _ = Task.Run(async () =>
+        {
+            while (true)
+            {
+                var packet = await inside.ReceiveAsync();
+                program = packet.RemoteEndPoint;
+                if (drop)
+                    drop = false;
+                else
+                    await outside.SendAsync(packet.Buffer);
+            }
+        });
+        _ = Task.Run(async () =>
+        {
+            while (true)
+                await inside.SendAsync((await outside.ReceiveAsync()).Buffer, program!);
+        });
+
+        await using var server = await Server.ConnectAsync(port: ((System.Net.IPEndPoint)inside.Client.LocalEndPoint!).Port);
+        var def = await server.LoadSynthDefAsync(SynthDefTests.PathOf("drone"));
+        drop = true;
+        var slot = server.Root.AddSlot();
+        await ServerFixture.Until(() => !drop);
+        var synth = slot.Play(def);
+        await ServerFixture.Until(() => synth.State == NodeState.Running);
+        Assert.Equal(NodeState.Running, slot.State);
+    }
+
+    [Fact]
     public void ASynthDefHasToBeLoadedFirst()
     {
         var def = SynthDefFile.Load(SynthDefTests.PathOf("two"))[0];

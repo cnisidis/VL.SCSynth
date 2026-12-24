@@ -33,7 +33,7 @@ public sealed class ServerFixture : IAsyncLifetime
         if (ServerProcess.Find() is null)
             return;
         _server = await Server.StartAsync(new ServerOptions { Port = Port });
-        foreach (var name in new[] { "ping1", "ping2", "ping14", "held", "drone", "mixed", "relay", "relay2" })
+        foreach (var name in new[] { "ping1", "ping2", "ping14", "held", "drone", "mixed", "relay", "relay2", "count" })
             Defs[name] = await _server.LoadSynthDefAsync(SynthDefTests.PathOf(name));
     }
 

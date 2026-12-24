@@ -43,7 +43,8 @@ public sealed class NodeTree(Server server)
         using var together = Server.Bundle();
         if (!Server.IsRunning)
         {
-            DropPlays(items);
+            DropEvents(items);
+            Clean();
             return;
         }
 
@@ -51,7 +52,13 @@ public sealed class NodeTree(Server server)
             _group = Server.Root.AddGroup();
         Arrange(_group, items);
 
-        // What is no longer wanted. This comes last, when everything that stays has left the groups that go.
+        // This comes last, when everything that stays has left the groups that go.
+        Clean();
+    }
+
+    // Lets go of what is no longer wanted.
+    void Clean()
+    {
         int kept = 0;
         for (int i = 0; i < _items.Count; i++)
         {
@@ -138,13 +145,13 @@ public sealed class NodeTree(Server server)
         }
     }
 
-    static void DropPlays(IReadOnlyList<TreeItem> items)
+    static void DropEvents(IReadOnlyList<TreeItem> items)
     {
         for (int i = 0; i < items.Count; i++)
         {
             if (items[i] is TreeGroup group)
-                DropPlays(group.Items);
-            (items[i] as TreeSynth)?.DropPlays();
+                DropEvents(group.Items);
+            (items[i] as TreeSynth)?.DropEvents();
         }
     }
 }

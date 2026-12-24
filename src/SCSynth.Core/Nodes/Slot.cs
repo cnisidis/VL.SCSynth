@@ -13,6 +13,7 @@ namespace SCSynth.Nodes;
 public sealed class Slot : Node
 {
     readonly List<Synth> _synths = [];
+    bool _triedAgain;
 
     internal Slot(Server server, Group parent, int maxSynths) : base(server, parent)
     {
@@ -23,7 +24,7 @@ public sealed class Slot : Node
     }
 
     /// <summary>How many synths it can hold.</summary>
-    public int MaxSynths { get; }
+    public int MaxSynths { get; internal set; }
 
     /// <summary>The synths it holds now, the oldest first.</summary>
     public IReadOnlyList<Synth> Synths
@@ -50,7 +51,7 @@ public sealed class Slot : Node
             if (State == NodeState.Ended || IsInsideFreed)
                 throw new InvalidOperationException("The slot was freed.");
             var synth = new Synth(Server, null, this, def, settings);
-            if (_synths.Count >= MaxSynths)
+            while (_synths.Count >= MaxSynths)
             {
                 var oldest = _synths[0];
                 _synths.RemoveAt(0);
@@ -69,6 +70,14 @@ public sealed class Slot : Node
                 synth.Release();
     }
 
+    internal void ReleaseAllBut(Synth? kept)
+    {
+        lock (Server.Gate)
+            for (int i = _synths.Count - 1; i >= 0; i--)
+                if (_synths[i] != kept)
+                    _synths[i].Release();
+    }
+
     internal void Remove(Synth synth) => _synths.Remove(synth);
 
     internal override Action? Handle(string message)
@@ -78,7 +87,22 @@ public sealed class Slot : Node
 
         // One of its synths freed the group (done action 14). Synths that were on their way have been refused: the server
         // confirms or refuses in the order it was asked, so those that have not started yet are sent again.
-        Parent.MakeAgain(this);
+        return MakeAgain();
+    }
+
+    // The network can lose the command that makes the slot. Without this it would stay silent for good. Only one more try, in
+    // case its parent is what is missing.
+    internal Action? MakeAgainIfLost()
+    {
+        if (State != NodeState.Starting || _triedAgain || IsInsideFreed)
+            return null;
+        _triedAgain = true;
+        return MakeAgain();
+    }
+
+    Action? MakeAgain()
+    {
+        Parent!.MakeAgain(this);
         State = NodeState.Starting;
         Action? raise = null;
         foreach (var synth in _synths.Where(s => s.State == NodeState.Starting).ToArray())

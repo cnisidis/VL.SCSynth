@@ -185,7 +185,9 @@ public class NodeTests(ServerFixture fixture) : IDisposable
     [Fact]
     public async Task ABundleChangesAllSynthsTogether()
     {
-        var synths = Enumerable.Range(0, 1000).Select(_ => _group.AddSynth(fixture.Defs["drone"])).ToArray();
+        Synth[] synths;
+        using (_server.Bundle())
+            synths = Enumerable.Range(0, 1000).Select(_ => _group.AddSynth(fixture.Defs["drone"])).ToArray();
         await ServerFixture.Until(() => synths.All(s => s.State == NodeState.Running));
         using (_server.Bundle())
             foreach (var synth in synths)
