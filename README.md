@@ -12,94 +12,67 @@ and everything that stays goes on playing.
 2. Put compiled SynthDefs (`.scsyndef`) into a folder `synthdefs` next to your patch. Each one becomes a node in the category
    SCSynth.SynthDefs.
 3. Connect a `Server` node and your synths to a `Root` node.
-4. Bang **Play** on a synth for a new sound each time, or set **Mode** to Hold to keep one running while Play is on.
+4. Bang **Play** on a synth.
 
-All nodes are listed in [src/SCSynth.VL](src/SCSynth.VL/README.md). For C# without vvvv, see [src/SCSynth.Core](src/SCSynth.Core/README.md).
+**Mode** says how a synth behaves. In *Live*, the last one follows the pins in real time. In *OneShot*, each one keeps the values it
+started with. In *Hold*, one synth runs while Play is on.
 
-### Order
+## Documentation
 
-Synths are calculated in the order in which they are connected to `Root` and `Group`. A sound comes before the effect that
-changes it. To send sound to an effect, connect Index of an `AudioBus` to the output pin of the sound and to the input pin of the effect.
+- [Synths](SYNTHS.md): pins, modes, how synths end, order, buses and samples
+- [Server](SERVER.md): settings, several programs on one server, what is sent when
+- [All vvvv nodes](src/SCSynth.VL/README.md)
+- [C# without vvvv](src/SCSynth.Core/README.md)
 
-### Several programs
+The help patches still show the nodes of version 0.0.5 and don't work with this one.
+
+## Several programs
 
 - One scsynth each: give every `Server` its own port.
 - One scsynth for all: one patch has the `Server`, the others use `JoinServer`. Up to 4 programs can share it. SynthDef names are
   shared too, so two different ones can't have the same name.
 
-### Building it yourself
+## Building it yourself
 
 `dotnet build src/SCSynth.VL` writes the libraries to `lib/net8.0`, where `VL.SCSynth.vl` expects them.
 
-## Using Super Collider (IDE)
-### How to save a SynthDef File
+## Making SynthDefs
 
-In order to use a synthdef in vvvv context, first you have to compile and store it. Grace to the sclang.exe compilations is happenning under the hood, saving a file needs just a method to write/store your newly made synth definition on your disk.
+Write them in the SuperCollider IDE and save them to the `synthdefs` folder of your patch. Use `/` in the path, also on Windows:
 
-Then you can browse it and introduce it through your node browser.
-
-
-
-### WriteDefFile
-
-There are two options atm, both are using the .writeDefFile method.  The most straight forward is to use the it without any arguments, this will compile and save (write on your disk) a .scsyndef file at your default synthdefs folder which can be found under the file menu (Open user support directory).
-
-```sclang
+```supercollider
 (
-    SynthDef(\ASynth, { |out=0, freq=440, amp=0.1,  t_gate=1|
-        var sig = SinOsc.ar(freq) * EnvGen.kr(Env.perc,t_gate, doneAction: 0);
-        Out.ar(out, sig * amp);
-    }).writeDefFile(); 
+SynthDef(\ping, { |out=0, freq=440, amp=0.1|
+    var env = EnvGen.kr(Env.perc, doneAction: 2);
+    Out.ar(out, SinOsc.ar(freq) * env * amp ! 2);
+}).writeDefFile("C:/yourproject/synthdefs");
 )
 ```
 
-
-**Find your SynthDefs in the default User Support Directory**
-
-
-
-<p float="left">
-<img src="img/SC_FileMenu.png" alt="Open user support directory image" height="300"/> 
-<img src="img/user_support_dir.png" alt="synthdef folder at user support directory image" height="300"/>
-<p>
-
-
-### Save it directly 
-The other way is to predefine a custom folder (probably your projects' synthdef folder) before you execute the method by passing a dir argument.
-<code>
-.writeDefFile("C:/yourproject/synthdefs", true);
-</code>
-
-**important** 
-- the path is unix like (fwd slashes)
-- prefer to add true on overwrite to avoid implications.
-
+The node appears by itself, and is updated when you save again. Without a folder, `writeDefFile` writes to SuperCollider's own
+folder, where no node is made.
 
 ## Troubleshooting
 
-### SCSynth fails with Error Code
-<b>Server 'localhost' exited with exit code -1073741819</b> 
+### scsynth doesn't start
 
- Most probably there is something in the default synthdef folder which is preventing scsynth.exe to boot properly. Discard all the files (or the last added / suspcisious ones) and try to execute scsynth.exe again.
+Look at **Error** on the `Server` node. It shows what scsynth said.
 
-Another reason can be the port you are trying to reserve, keep in mind that the default port is `57110` and if the IDE (sclang) is up and running it will be bind on this one.
+- **The port is in use:** another scsynth runs on it. The one of the SuperCollider IDE uses 57110 too. Set another **Port**, or use
+  `JoinServer`.
+- **scsynth is not found:** set **Executable** to its path.
 
-### Unable To bind UDP port
+### Unable to bind the UDP port on Windows
 
-This may happen occasionaly, a good practice is first to start SC in case you wan to use its IDE along with VL.SCSynth.
-However you may find yourself several times in this terrible position where Net realted errors will appear in the SC console during its startup or when booting the Server.
-Most of the times, if anything else seems to work but a hard restart try first a Networking Restart, it my becomes handy to do these steps:
+If no program uses the port and it still fails, Windows may have reserved it. In a command prompt as administrator:
 
+1. `net stop winnat`
+2. `net start winnat`
 
-1. Run Cmd prmpt as Administrator 
-2. `net stop winnat`
-3. `net start winnat`
+If that doesn't help, restart the computer. More in [this thread](https://scsynth.org/t/win10-primitive-netaddr-sendmsg-failed-and-primitive-getlangport-failed/2085/4)
+of the SuperCollider forum.
 
-Usually this fixes the problem if not then try Reboot you computer, if the problem persists then you may have a look to [this thread](https://scsynth.org/t/win10-primitive-netaddr-sendmsg-failed-and-primitive-getlangport-failed/2085/4) in SC community forum.
-
-
-
-# Releasing
+## Releasing
 
 Pushing to `main` builds and packs, but does not publish. To publish to nuget.org:
 
@@ -113,16 +86,9 @@ git push origin v0.0.6-alpha
 
 If the tag and the version differ, nothing is published.
 
-# Sponsoring
+## Sponsoring
 
 The development of this library was mainly sponsored by:
 
  - [<b>3e8.studio</b>](https://www.3e8.studio) 
 <!-- ![](/img/3e8_logo_dark.png) -->
-
-
-
-
-
-
-

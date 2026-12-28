@@ -29,7 +29,6 @@ server.Root.Order([effect, instrument]);         // what plays goes on playing
 - `Node.State` and `Node.Ended` tell when a synth has paused or ended by itself (its done action).
 - `using (server.Bundle())` sends several changes together, so that they happen in the same block.
 - `SynthDefFile` reads and writes `.scsyndef` files, with array controls, variants and several SynthDefs in one file.
-
 - `server.AllocateAudioBus(2)`, `server.AllocateControlBus()` and `server.Buffers.ReadAsync("kick.wav")` can be used as
   the value of a control: `AddSynth(def, ("out", bus))`. `synth.Map("freq", controlBus)` lets a control follow a bus.
 - After `Server.Exited`, `server.RestartAsync()` starts scsynth again and loads SynthDefs and buffers again.
@@ -52,6 +51,9 @@ if (beat)
     kick.Play();
 tree.Update([kick, reverb]);
 ```
+
+The held synth follows the values, and so does the last played one. With `LastFollows` off, played synths keep the values they
+started with.
 
 ## Tests
 

@@ -1,63 +1,47 @@
+# Server
 
-## SCServer Options
+`Server` starts scsynth and ends it with the patch. `JoinServer` uses one that already runs. Both give a server that you connect to
+`Root` and to the nodes for buses and buffers. `Is Running` tells when it is ready, `Error` what is wrong.
 
-So far only few options are being supported (the plan is to add all the available options). The idea was to keep it simple and minimal by adding only essential things.
+## Server
 
-- So you can choose if Server will use either the UDP <s>or the TCP</s> Protocol.
+| Pin | What it does |
+| --- | --- |
+| Executable | Path of scsynth. Empty looks for an installed SuperCollider |
+| Device | Audio device, as scsynth names it. On Windows the name starts with the driver, such as `ASIO : ...`. Empty uses the default |
+| Outputs, Inputs | Number of audio channels |
+| Sample Rate | In Hz. 0 uses that of the device |
+| Latency | How many seconds ahead commands are sent. 0 is the fastest. A little more than the time of a frame makes the timing even |
+| Port | UDP port. Each scsynth on a computer needs its own |
+| Allow Network | Lets other computers join. Only use it in a network you trust: scsynth has no password |
+| Restart | Ends scsynth and starts it again |
+| Enabled | When switched off, scsynth is ended |
 
-- Define Verbosity level.
+If scsynth ends by itself, it is started again. SynthDefs, buffers and the tree of your patch come back by themselves.
 
-- Bind a certain IP address.
+`Status` shows its load, the number of synths and the sample rate.
 
-- Bind a port for vice-versa communication.
+## JoinServer
 
+Joins an scsynth of another vvvv, of sclang or on another computer, by **Host** and **Port**. If it is restarted, it is joined again.
 
-<i>for more info regarding the scsynth arguments see:</i>
+- Set **Outputs** and **Inputs** to what scsynth was started with. They decide which buses are free.
+- Each program has a group of its own. `Root` only frees what its own patch plays.
+- `Server` lets up to 4 programs share it. An scsynth started by something else has its own limit (`-l`; in sclang
+  `s.options.maxLogins`).
 
-[scsynth_main.cpp on github](https://github.com/supercollider/supercollider/blob/develop/server/scsynth/scsynth_main.cpp)
+## What is sent when
 
+There are no nodes for single commands. `Root` compares your patch with the server in every frame and sends what differs:
 
-## Server Commands & Messages (WIP)
-Implemented according to [Server Command Reference](https://doc.sccode.org/Reference/Server-Command-Reference.html)
+| You want to | Do this |
+| --- | --- |
+| Start a synth | Bang Play |
+| Change a value | Change the pin. **Mode** says which synths follow, see [SYNTHS.md](SYNTHS.md) |
+| Change the order | Change the order of the links on `Root` or `Group`. What plays goes on playing |
+| Let a synth fade out | Bang Release, or switch Play off in the mode Hold. This needs a `gate` in the SynthDef |
+| Free all synths | Free All on `Root` |
+| Free all and stay silent | Switch Enabled off on `Root` |
+| Load a SynthDef | Nothing: it is sent when its node is first used |
 
-
-### Basic
-|Node Name (in gamma)|OSC Address|Notes|
-|---------|-----------|-----|
-|ServerStatus|/status|(internal) Returns an object of type: ServerStatus|
-|ServerVersion|/version|(internal) Returns an object of type: ServerVersion|
-|DumpOSC|/dumpOSC|Console Log|
-|Notify|/notify|Console Log|
-|Error|/error|Console Log|
-
-
-### SynthDefs
-|Node Name (in gamma)|OSC Address|Notes|
-|---------|-----------|-----|
-|ReceiveSynthDef|/d_recv|Returns /done message|
-|LoadSynthDef|/d_load|Returns /done message|
-|LoadSynthDefDirectory|/d_loadDir|Returns /done message|
-|DeleteSynthDef|/d_free|-|
-
-
-### Nodes (Synth, Group, Bus)
-|Node Name (in gamma)|OSC Address|Notes|
-|---------|-----------|-----|
-|DeleteNode|/n_free|-|
-|RunNode|/n_run|-|
-|SetNodeValue<T, U>|/n_set|Using SynthParameter Object|
-
-
-## Some useful notes
-
-SuperCollider Server replies on the same port it listens to, since TCP is not supported yet in this version, you can get the OSC responses (via UDP) by exposing the hidden "Data" output pin on the OSCClient.
-
-![Expose Data Pin](/img/OSCClient-Data-pin_00.png)
-
-<cite>This functionality is already managed internally in order to get the status of the server, it's versions, and other useful information.</cite>
-
-Both SCServer and SCClient are inheriting their methods from ISCSynth. This name was picked in order to signify that both are implementing and sharing methods to communicate directly with any active scsynth.
-
-In example, once you started scsynth (either via SCServer or directly or by using the SC IDE), you can access it by introducing a SCClient on the VL side, respecting the IP Address and the binded port.
-
-[^5]: See [Client vs Server Documentation](https://doc.sccode.org/Guides/ClientVsServer.html)
+In C#, there are methods for single nodes, buses and buffers, see [SCSynth.Core](src/SCSynth.Core/README.md).

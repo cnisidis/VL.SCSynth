@@ -17,4 +17,6 @@ VL.SCSynth in a patch. After a checkout, build it once: `dotnet build src/SCSynt
 | SoundFile, EmptyBuffer | Buffers. Connect Number to a pin such as Bufnum |
 | Status | Load of the server |
 
+More in [SYNTHS.md](../../SYNTHS.md) and [SERVER.md](../../SERVER.md).
+
 A node can only be at one place: connected to one group, or to Root.
