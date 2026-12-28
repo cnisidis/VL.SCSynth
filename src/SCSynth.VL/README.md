@@ -11,7 +11,7 @@ VL.SCSynth in a patch. After a checkout, build it once: `dotnet build src/SCSynt
 | JoinServer | Uses an scsynth that already runs: of another vvvv, of sclang, or on another computer |
 | Root | Plays what is connected to it, in the order of its pins. **Free All** frees all synths at once; held ones start again. With **Enabled** off, nothing plays |
 | Group | Puts synths and groups into a group |
-| *each SynthDef* | **Play** starts a new synth each time; the last one follows the pins, older ones keep their values. **Hold** keeps one running that follows the pins. **Release** (only with a gate) lets played synths fade out. **Max Synths** limits how many sound at once |
+| *each SynthDef* | **Play** starts a new synth. **Mode** says how it behaves. *OneShot*: it keeps the values it started with. *Live*: the last one follows the pins, older ones keep their values. *Hold*: one synth runs while Play is on, and follows the pins. **Release** (only with a gate) lets played synths fade out. **Max Synths** limits how many sound at once |
 | AudioBus, ControlBus | Take free channels. Connect Index to a pin such as Out |
 | WriteBus, ReadBus | Values from the patch to a control bus, and back |
 | SoundFile, EmptyBuffer | Buffers. Connect Number to a pin such as Bufnum |

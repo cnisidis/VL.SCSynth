@@ -1,4 +1,5 @@
 using SCSynth.Trees;
+using SCSynth.Vvvv.Nodes;
 using VL.Core;
 using VL.Lib.Collections;
 
@@ -22,7 +23,8 @@ internal sealed class SynthNode(SynthDescription description, NodeContext contex
 internal sealed class SynthPins
 {
     readonly TreeSynth _synth;
-    readonly Pin<bool> _play, _hold;
+    readonly Pin<bool> _play;
+    readonly Pin<SynthMode> _mode;
     readonly Pin<bool>? _release;
     readonly Pin<int> _maxSynths, _count = new(0);
     readonly Pin<bool> _hasEnded = new(false);
@@ -30,6 +32,7 @@ internal sealed class SynthPins
     readonly (string Control, int Length, Pin<Spread<float>> Pin)[] _arrays;
     readonly (string Control, Pin<bool> Pin)[] _triggers;
     readonly float[] _array;
+    bool _wasOn;
 
     public SynthPins(SynthDescription description)
     {
@@ -39,7 +42,7 @@ internal sealed class SynthPins
 
         var pins = description.Inputs.Zip(Inputs, (d, p) => (d.Name, d.Control, Pin: p)).ToArray();
         _play = (Pin<bool>)pins.First(p => p.Name == SynthDescription.Play).Pin;
-        _hold = (Pin<bool>)pins.First(p => p.Name == SynthDescription.Hold).Pin;
+        _mode = (Pin<SynthMode>)pins.First(p => p.Name == SynthDescription.Mode).Pin;
         _release = pins.FirstOrDefault(p => p.Name == SynthDescription.Release).Pin as Pin<bool>;
         _maxSynths = (Pin<int>)pins.First(p => p.Name == SynthDescription.MaxSynths).Pin;
         _values = pins.Where(p => p.Pin is Pin<float>).Select(p => (p.Control!.Name, (Pin<float>)p.Pin)).ToArray();
@@ -69,11 +72,14 @@ internal sealed class SynthPins
                 _synth.Trigger(control);
 
         _synth.MaxSynths = Math.Max(1, _maxSynths.Value);
-        _synth.Hold = _hold.Value;
+        _synth.Hold = _mode.Value == SynthMode.Hold && _play.Value;
+        _synth.LastFollows = _mode.Value == SynthMode.Live;
         if (_release is { Value: true })
             _synth.Release();
-        if (_play.Value)
+        // Only when it is switched on: left on after Hold, it would start a synth in every frame.
+        if (_play.Value && !_wasOn && _mode.Value != SynthMode.Hold)
             _synth.Play();
+        _wasOn = _play.Value;
 
         // As of the last update of Root.
         _count.Value = _synth.Count;
@@ -84,6 +90,7 @@ internal sealed class SynthPins
     {
         bool value => new Pin<bool>(value),
         int value => new Pin<int>(value),
+        SynthMode value => new Pin<SynthMode>(value),
         float value => new Pin<float>(value),
         Spread<float> value => new Pin<Spread<float>>(value),
         _ => throw new NotSupportedException(pin.Type.Name),

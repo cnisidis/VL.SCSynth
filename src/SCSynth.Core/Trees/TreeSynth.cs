@@ -64,6 +64,9 @@ public sealed class TreeSynth : TreeItem
         }
     }
 
+    /// <summary>The last played synth follows the values. If off, played synths keep those they started with.</summary>
+    public bool LastFollows { get; set; } = true;
+
     /// <summary>The held synth has ended by itself. It starts again when <see cref="Hold"/> is switched off and on.</summary>
     public bool HasEnded { get; private set; }
 
@@ -79,7 +82,7 @@ public sealed class TreeSynth : TreeItem
     /// </summary>
     public void Release() => _release = true;
 
-    /// <summary>Sends 1 to a trigger control (a t_ argument) of the held synth and the last played one. It falls back to 0 by itself.</summary>
+    /// <summary>Sends 1 to a trigger control (a t_ argument) of the synths that follow, see <see cref="Set(string, float)"/>. It falls back to 0 by itself.</summary>
     public void Trigger(string control)
     {
         if (!_triggers.Contains(control))
@@ -87,8 +90,8 @@ public sealed class TreeSynth : TreeItem
     }
 
     /// <summary>
-    /// Sets a control. The held synth and the last played one follow. Older ones keep their values, and new ones start with
-    /// this one.
+    /// Sets a control. The held synth follows, and so does the last played one if <see cref="LastFollows"/> is on. Older ones
+    /// keep their values, and new ones start with this one.
     /// </summary>
     public void Set(string control, float value) => Set(control, [value]);
 
@@ -147,7 +150,7 @@ public sealed class TreeSynth : TreeItem
         _defChanged &= !canPlay;
 
         // Values that change together with Play are for the new synth. Released ones fade out as they are.
-        if (_release || (canPlay && _plays > 0) || _newest is { State: NodeState.Ended })
+        if (!LastFollows || _release || (canPlay && _plays > 0) || _newest is { State: NodeState.Ended })
             _newest = null;
 
         if (_valuesChanged)

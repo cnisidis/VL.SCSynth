@@ -1,6 +1,7 @@
 using System.Reactive.Linq;
 using SCSynth.SynthDefs;
 using SCSynth.Trees;
+using SCSynth.Vvvv.Nodes;
 using VL.Core;
 using VL.Core.Diagnostics;
 using VL.Lib.Collections;
@@ -10,7 +11,7 @@ namespace SCSynth.Vvvv.Factory;
 /// <summary>The node of a SynthDef: its pins, and how it is made.</summary>
 internal sealed class SynthDescription : IVLNodeDescription, IInfo
 {
-    public const string Play = "Play", Hold = "Hold", Release = "Release", MaxSynths = "Max Synths";
+    public const string Play = "Play", Mode = "Mode", Release = "Release", MaxSynths = "Max Synths";
 
     readonly string? _error;
 
@@ -34,13 +35,13 @@ internal sealed class SynthDescription : IVLNodeDescription, IInfo
     [
         new("Output", typeof(TreeItem), null, "Connect it to a Group or to Root. Their order decides which synth is calculated first."),
         new("Count", typeof(int), 0, "How many of its synths exist now, with those that are fading out."),
-        new("Has Ended", typeof(bool), false, "The held synth has ended by itself. Switch Hold off and on to start it again."),
+        new("Has Ended", typeof(bool), false, "The held synth has ended by itself. Switch Play off and on to start it again."),
     ];
     IReadOnlyList<IVLPinDescription> IVLNodeDescription.Inputs => Inputs;
     IReadOnlyList<IVLPinDescription> IVLNodeDescription.Outputs => Outputs;
     public IEnumerable<Message> Messages => _error is null ? [] : [new Message(MessageType.Error, _error)];
     public IObservable<object> Invalidated => Observable.Never<object>();
-    public string Summary => $"Plays the SynthDef {Def.Name}. Play starts a new synth each time, Hold keeps one running.";
+    public string Summary => $"Plays the SynthDef {Def.Name}. Mode says how its synths behave.";
     public string Remarks => "";
 
     public IVLNode CreateInstance(NodeContext context) => new SynthNode(this, context);
@@ -50,8 +51,8 @@ internal sealed class SynthDescription : IVLNodeDescription, IInfo
         var hasGate = def.FindControl("gate") is not null;
         var pins = new List<PinDescription>
         {
-            new(Play, typeof(bool), false, "Starts a new synth. The last one started follows the values, older ones keep theirs. " + (hasGate ? "It sounds until Release." : "It ends by its done action.")),
-            new(Hold, typeof(bool), false, "Keeps one synth running. It follows the values. " + (hasGate ? "When switched off, it fades out." : "When switched off, it is freed at once.")),
+            new(Play, typeof(bool), false, "Starts a new synth each time it is switched on. " + (hasGate ? "It sounds until Release." : "It ends by its done action.") + " In the mode Hold, one synth runs for as long as this is on" + (hasGate ? ", and then fades out." : ".")),
+            new(Mode, typeof(SynthMode), SynthMode.Live, "OneShot: synths keep the values they started with. Live: the last one started follows the pins. Hold: one synth runs while Play is on, and follows the pins."),
         };
         if (hasGate)
             pins.Add(new(Release, typeof(bool), false, "Lets all played synths fade out."));
@@ -66,7 +67,7 @@ internal sealed class SynthDescription : IVLNodeDescription, IInfo
                 name += " Control";
             pins.Add(control switch
             {
-                { Kind: ControlKind.Trigger } => new(name, typeof(bool), false, "Triggers the held synth and the last one started.", control),
+                { Kind: ControlKind.Trigger } => new(name, typeof(bool), false, "Triggers the synth that follows the pins.", control),
                 { Defaults.Count: > 1 } => new(name, typeof(Spread<float>), control.Defaults.ToSpread(), $"Up to {control.Defaults.Count} values.", control),
                 { Kind: ControlKind.Initial } => new(name, typeof(float), control.Default, "Only read when a synth starts.", control),
                 _ => new(name, typeof(float), control.Default, "", control),

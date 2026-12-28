@@ -12,7 +12,7 @@ and everything that stays goes on playing.
 2. Put compiled SynthDefs (`.scsyndef`) into a folder `synthdefs` next to your patch. Each one becomes a node in the category
    SCSynth.SynthDefs.
 3. Connect a `Server` node and your synths to a `Root` node.
-4. Bang **Play** on a synth for a new sound each time, or switch on **Hold** to keep one running.
+4. Bang **Play** on a synth for a new sound each time, or set **Mode** to Hold to keep one running while Play is on.
 
 All nodes are listed in [src/SCSynth.VL](src/SCSynth.VL/README.md). For C# without vvvv, see [src/SCSynth.Core](src/SCSynth.Core/README.md).
 

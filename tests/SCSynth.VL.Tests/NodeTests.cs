@@ -40,6 +40,12 @@ public sealed class NodeTests : IDisposable
     static IVLPin PinOf(SynthPins node, SynthDescription description, string name) =>
         node.Inputs[description.Inputs.ToList().FindIndex(p => p.Name == name)];
 
+    static void Hold(SynthPins node, SynthDescription description)
+    {
+        PinOf(node, description, "Mode").Value = SynthMode.Hold;
+        PinOf(node, description, "Play").Value = true;
+    }
+
     static TreeItem ItemOf(SynthPins node) => (TreeItem)node.Outputs[0].Value!;
 
     async Task Frames(Func<bool> until, Action frame, int port = Port)
@@ -57,20 +63,20 @@ public sealed class NodeTests : IDisposable
     public void ANodeHasThePinsOfItsSynthDef()
     {
         New("mixed", out var mixed);
-        Assert.Equal(["Play", "Hold", "Amp", "Freqs", "Trig", "Bus", "Rate", "Max Synths"], mixed.Inputs.Select(p => p.Name));
-        Assert.Equal([false, false, 0.5f, null, false, 7f, 1.5f, 32], mixed.Inputs.Select(p => p.Name == "Freqs" ? null : p.DefaultValue));
+        Assert.Equal(["Play", "Mode", "Amp", "Freqs", "Trig", "Bus", "Rate", "Max Synths"], mixed.Inputs.Select(p => p.Name));
+        Assert.Equal([false, SynthMode.Live, 0.5f, null, false, 7f, 1.5f, 32], mixed.Inputs.Select(p => p.Name == "Freqs" ? null : p.DefaultValue));
         Assert.Equal([100f, 200, 300], (Spread<float>)mixed.Inputs[3].DefaultValue!);
         New("held", out var held);
-        Assert.Equal(["Play", "Hold", "Release", "Freq", "Amp", "Max Synths"], held.Inputs.Select(p => p.Name));
+        Assert.Equal(["Play", "Mode", "Release", "Freq", "Amp", "Max Synths"], held.Inputs.Select(p => p.Name));
     }
 
     [Fact]
     public void PinsWithTheSameNameAreKeptApart()
     {
         UGen control = new("Control", Rate.Control, 0, [], [Rate.Control, Rate.Control, Rate.Control]);
-        var def = new SynthDef("names", [], [1, 2, 3], [("hold", 0), ("rate", 1), ("t_rate", 2)], [control]);
+        var def = new SynthDef("names", [], [1, 2, 3], [("mode", 0), ("rate", 1), ("t_rate", 2)], [control]);
         var names = new SynthDescription(null!, "", def, null).Inputs.Select(p => p.Name).ToArray();
-        Assert.Equal(["Play", "Hold", "Hold Control", "Rate", "Rate Control", "Max Synths"], names);
+        Assert.Equal(["Play", "Mode", "Mode Control", "Rate", "Rate Control", "Max Synths"], names);
     }
 
     [Fact]
@@ -105,7 +111,7 @@ public sealed class NodeTests : IDisposable
         ControlBus? bus = null;
         var enabled = true;
         var values = Spread<float>.Empty;
-        PinOf(relay, relayPins, "Hold").Value = true;
+        Hold(relay, relayPins);
         PinOf(relay, relayPins, "Value").Value = 5f;
 
         void Frame()
@@ -155,13 +161,60 @@ public sealed class NodeTests : IDisposable
         Assert.Equal("", _error);
     }
 
+    [Theory]
+    [InlineData(SynthMode.OneShot, 5)]
+    [InlineData(SynthMode.Live, 6)]
+    public async Task TheModeSaysWhetherAPlayedSynthFollows(SynthMode mode, float expected)
+    {
+        Assert.SkipWhen(ServerProcess.Find() is null, "scsynth is not installed.");
+        var relay = New("relay", out var pins);
+        using var busNode = new ControlBusNode();
+        var read = new ReadBusNode();
+        var values = Spread<float>.Empty;
+        PinOf(relay, pins, "Mode").Value = mode;
+        PinOf(relay, pins, "Value").Value = 5f;
+
+        void Frame()
+        {
+            var bus = busNode.Update(out var index, _server);
+            PinOf(relay, pins, "Out").Value = index;
+            relay.Update();
+            _root.Update(_server, Spread.Create(ItemOf(relay)));
+            values = read.Update(bus);
+        }
+
+        // A synth asked for before its SynthDef has arrived is left out, so it is asked for again.
+        await Frames(() => values.Count == 1 && values[0] == 5, () =>
+        {
+            var play = PinOf(relay, pins, "Play");
+            play.Value = (int)relay.Outputs[1].Value! == 0 && !(bool)play.Value!;
+            Frame();
+        });
+        PinOf(relay, pins, "Play").Value = false;
+        Frame();
+        PinOf(relay, pins, "Value").Value = 6f;
+        int frames = 0;
+        await Frames(() => frames == 20, () => { Frame(); frames++; });
+        Assert.Equal(expected, values[0]);
+
+        // Play left on after Hold does not start more.
+        Hold(relay, pins);
+        Frame();
+        var count = (int)relay.Outputs[1].Value!;
+        PinOf(relay, pins, "Mode").Value = mode;
+        frames = 0;
+        await Frames(() => frames == 20, () => { Frame(); frames++; });
+        Assert.InRange((int)relay.Outputs[1].Value!, 1, count + 1);
+    }
+
     [Fact]
     public async Task ASecondPatchJoinsAndFindsTheServerAgain()
     {
         Assert.SkipWhen(ServerProcess.Find() is null, "scsynth is not installed.");
         var mine = New("drone", out var minePins);
         var theirs = New("drone", out var theirsPins);
-        PinOf(mine, minePins, "Hold").Value = PinOf(theirs, theirsPins, "Hold").Value = true;
+        Hold(mine, minePins);
+        Hold(theirs, theirsPins);
         using var join = new JoinServerNode();
         using var root = new RootNode();
         Server? joined = null;
