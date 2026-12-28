@@ -156,6 +156,49 @@ public sealed class NodeTests : IDisposable
     }
 
     [Fact]
+    public async Task ASecondPatchJoinsAndFindsTheServerAgain()
+    {
+        Assert.SkipWhen(ServerProcess.Find() is null, "scsynth is not installed.");
+        var mine = New("drone", out var minePins);
+        var theirs = New("drone", out var theirsPins);
+        PinOf(mine, minePins, "Hold").Value = PinOf(theirs, theirsPins, "Hold").Value = true;
+        using var join = new JoinServerNode();
+        using var root = new RootNode();
+        Server? joined = null;
+        bool isJoined = false, restart = false;
+
+        void Frame()
+        {
+            if (restart)
+                _serverNode.Update(out _, out _, port: Port, restart: true);
+            restart = false;
+            mine.Update();
+            _root.Update(_server, Spread.Create(ItemOf(mine)));
+            joined = join.Update(out isJoined, out _, port: Port);
+            theirs.Update();
+            root.Update(joined, Spread.Create(ItemOf(theirs)));
+        }
+        bool Plays() => TreeRuns(mine) && TreeRuns(theirs);
+        static bool TreeRuns(SynthPins pins) => ItemOf(pins).Node is SCSynth.Nodes.Slot { State: SCSynth.Nodes.NodeState.Running } slot
+            && slot.Synths is [{ State: SCSynth.Nodes.NodeState.Running }];
+
+        await Frames(Plays, Frame);
+        Assert.Equal(2, (await _server!.GetStatusAsync()).Synths);
+        Assert.NotEqual(_server.Root.Id, joined!.Root.Id);
+
+        // The patch that owns it restarts it. The other one is not told.
+        var before = ItemOf(theirs).Node;
+        restart = true;
+        await Frames(() => Plays() && ItemOf(theirs).Node != before, Frame);
+        Assert.Equal(2, (await _server.GetStatusAsync()).Synths);
+
+        // Leaving frees only what is one's own.
+        join.Dispose();
+        Assert.Equal(1, (await _server.GetStatusAsync()).Synths);
+        Assert.True(TreeRuns(mine));
+    }
+
+    [Fact]
     public async Task ResourcesFollowTheServer()
     {
         Assert.SkipWhen(ServerProcess.Find() is null, "scsynth is not installed.");

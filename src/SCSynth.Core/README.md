@@ -1,7 +1,7 @@
 # SCSynth.Core
 
-A .NET 8 library that starts and controls scsynth, SuperCollider's audio server. It doesn't need vvvv, and it is meant to become
-the base of the vvvv nodes. **In development: not part of the VL.SCSynth package yet, and everything can still change.**
+A .NET 8 library that starts and controls scsynth, SuperCollider's audio server. It doesn't need vvvv, and it is
+the base of the vvvv nodes. The NuGet package VL.SCSynth contains both. **In development: everything can still change.**
 
 SuperCollider has to be installed. The library starts scsynth as a program of its own and talks to it over OSC.
 

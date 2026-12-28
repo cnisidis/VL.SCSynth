@@ -41,11 +41,11 @@ jobs:
       run: curl -fsSL https://raw.githubusercontent.com/vvvv/PublicContent/master/nugeticon.png -o deployment/nugeticon.png
 
     - name: Build
-      run: dotnet build src/SCSynth/SCSynth.csproj -c Release
+      run: dotnet build src/SCSynth.VL/SCSynth.VL.csproj -c Release
 
     - name: Pack
       run: |
-        dotnet pack src/SCSynth/SCSynth.csproj -c Release --no-build -o package -p:NuspecFile=../../deployment/VL.SCSynth.nuspec
+        dotnet pack src/SCSynth.VL/SCSynth.VL.csproj -c Release --no-build -o package -p:NuspecFile=../../deployment/VL.SCSynth.nuspec
         /c/Windows/System32/tar.exe -tf package/*.nupkg
 
     - name: Publish to nuget.org

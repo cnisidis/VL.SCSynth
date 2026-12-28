@@ -228,6 +228,36 @@ public sealed class Server : IAsyncDisposable
         return new(m.Int(1), m.Int(2), m.Int(3), m.Int(4), (float)m.Number(5), (float)m.Number(6), m.Number(7), m.Number(8));
     }
 
+    /// <summary>
+    /// Asks whether scsynth still answers and still has the nodes of this program. False after somebody else has ended or
+    /// restarted a server that was joined. <see cref="RestartAsync"/> joins it again.
+    /// </summary>
+    public async Task<bool> IsAliveAsync(CancellationToken cancel = default)
+    {
+        int root;
+        lock (Gate)
+        {
+            if (!_running)
+                return false;
+            root = LiveRoot().Id;
+        }
+        // Three times, because a single packet can get lost.
+        for (int i = 0; i < 3; i++)
+            try
+            {
+                await AskAsync("/n_query", w => w.Add(root), r => r.Address == "/n_info" && r.Int(0) == root, cancel, TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+                return true;
+            }
+            catch (ScException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+                return false;
+            }
+        return false;
+    }
+
     /// <summary>Returns once scsynth has carried out everything sent before.</summary>
     public async Task SyncAsync(CancellationToken cancel = default)
     {
@@ -592,7 +622,7 @@ public sealed class Server : IAsyncDisposable
 
     void Handle(OscMessage message)
     {
-        if (message.Address.StartsWith("/n_", StringComparison.Ordinal))
+        if (message.Address.StartsWith("/n_", StringComparison.Ordinal) && message.Address != "/n_info")
         {
             Action? raise = null;
             lock (Gate)

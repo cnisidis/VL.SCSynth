@@ -1,22 +1,14 @@
 # SCSynth.VL
 
-The vvvv nodes on top of [SCSynth.Core](../SCSynth.Core/README.md). **In development: tested without vvvv only, and not
-part of the VL.SCSynth package yet.**
-
-## Try it
-
-1. Build it: `dotnet build src/SCSynth.VL`
-2. In a **new** patch, reference `src/SCSynth.VL/bin/Debug/net8.0/SCSynth.VL.dll` as a file dependency. Don't reference VL.SCSynth in
-   the same patch.
-3. Save the patch, and put compiled SynthDefs into a folder `synthdefs` next to it. Each one becomes a node in the category
-   SCSynth.SynthDefs.
-4. Connect `Server` to `Root`, and the SynthDef nodes to `Root`.
+The vvvv nodes on top of [SCSynth.Core](../SCSynth.Core/README.md). `VL.SCSynth.vl` references this library, so use the package
+VL.SCSynth in a patch. After a checkout, build it once: `dotnet build src/SCSynth.VL`.
 
 ## Nodes
 
 | Node | What it does |
 | --- | --- |
 | Server | Starts scsynth, and starts it again if it ends by itself |
+| JoinServer | Uses an scsynth that already runs: of another vvvv, of sclang, or on another computer |
 | Root | Plays what is connected to it, in the order of its pins. **Free All** frees all synths at once; held ones start again. With **Enabled** off, nothing plays |
 | Group | Puts synths and groups into a group |
 | *each SynthDef* | **Play** starts a new synth each time. **Hold** keeps one running that follows the pins. **Release** (only with a gate) lets played synths fade out. **Max Synths** limits how many sound at once |

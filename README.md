@@ -1,56 +1,35 @@
 # VL.SCSynth
-SuperCollider Server-Client Lib - foundation for vvvv and SC integration
 
-## What is this?
+Plays [SuperCollider](https://supercollider.github.io/) synths from vvvv gamma and from plain C#. It starts scsynth,
+SuperCollider's audio server, or joins one that already runs, and keeps it in step with your patch: only what changes is sent,
+and everything that stays goes on playing.
 
-VL.SCSynth (SuperCollider Server)[^5] is a minimal implementation of a standalone client and server executor (scsynth)[^10] using partially [VL.IO.OSC](https://github.com/vvvv/VL.IO.OSC) lib. 
+⚠️ In development. Nodes and names can still change.
 
-<cite>Read more about SuperCollider [here](https://supercollider.github.io/)</cite>
+## Quick start
 
-It supports all major OSC messages for manipulating the server itself and its Nodes, such as SynthDefs, Synths, Groups and Busses (check [this list](#scserver-options) below).
+1. Install [SuperCollider](https://supercollider.github.io/downloads).
+2. Put compiled SynthDefs (`.scsyndef`) into a folder `synthdefs` next to your patch. Each one becomes a node in the category
+   SCSynth.SynthDefs.
+3. Connect a `Server` node and your synths to a `Root` node.
+4. Bang **Play** on a synth for a new sound each time, or switch on **Hold** to keep one running.
 
-Therefore it is bundled with all the appropriate functionalities to build your own messages and queries.
+All nodes are listed in [src/SCSynth.VL](src/SCSynth.VL/README.md). For C# without vvvv, see [src/SCSynth.Core](src/SCSynth.Core/README.md).
 
-SCServer comes with an integrated SCClient (for receiving scynth responses). However SCClient can be used to access an active SuperCollider server by any machine, locally or internally. 
+### Order
 
-[^10]: [scsynth](https://github.com/supercollider/supercollider/wiki/scsynth-development) – A real-time audio server
+Synths are calculated in the order in which they are connected to `Root` and `Group`. A sound comes before the effect that
+changes it. To send sound to an effect, connect Index of an `AudioBus` to the output pin of the sound and to the input pin of the effect.
 
+### Several programs
 
-## Development Status
+- One scsynth each: give every `Server` its own port.
+- One scsynth for all: one patch has the `Server`, the others use `JoinServer`. Up to 4 programs can share it. SynthDef names are
+  shared too, so two different ones can't have the same name.
 
-⚠️ This project is currently in active development and may be subject to breaking changes, deprecations, and unstable features. Not recommended for production use.
+### Building it yourself
 
-## The Basics
-
-#### Useful Notes
-
-- SCSynth (the node) : It is a wrapper (higher level) of SCClient. SCSynth can additionally execute a SC Server (the actual scsynth.exe) in CLI mode (no IDE / no UI) on a predefined port.
-
-- SCClient (the node) : This is the core communication handler and keeps the connection alive between vvvv and SC. It is responsible to Send and Receive all the commands via and from SC.
-
-#### Important Notes
-
-Every time you connect or disconnect a synth or a group from your node tree it forces SCRoot to freeAll and rebuild it from scratch. This means that in certain scenarios (i.e. SynthDefs which are using /doneActions) things may get weird.
-
-Specifically, a Synth with a doneAction:0 , 2 (which forces it to be free after it is consumed) will break your vvvv node tree. If you want to prevent this, till we find a fix, better use doneAction:1 and use the t_trigger (triger controls) so the Synth is being paused and reused whenever is needful.
-
-#### Preparations
-
-In order to use VL.SCSynth in its full potential you will need to define / create a synthdefs folder next to your VL Patch (same as we do for Shaders or whenever a VL Factory is involved).
-
-This is absolutely needful in order to get instances (synths) of your synth definitions as nodes in your vvvv patch.
-
-### Use SynthDefs to Instanciate Synths
-
-<b>Check the example in your Help Browser (F1) "Custom SynthDefs"</b>
-
-<ol>
-<li>Create a folder named "synthdefs" next to your project file (root)</li>
-<li>Populate the "synthdefs" folder with scsyndef files (compiled synthdefs)</li>
-<li>Call SYNTHDEFS category in your nodebrowser</li>
-<li>Pick and introduce a Synth (instance) based on the provided synthdef files</li>
-</ol>
-
+`dotnet build src/SCSynth.VL` writes the libraries to `lib/net8.0`, where `VL.SCSynth.vl` expects them.
 
 ## Using Super Collider (IDE)
 ### How to save a SynthDef File
@@ -104,21 +83,6 @@ The other way is to predefine a custom folder (probably your projects' synthdef 
  Most probably there is something in the default synthdef folder which is preventing scsynth.exe to boot properly. Discard all the files (or the last added / suspcisious ones) and try to execute scsynth.exe again.
 
 Another reason can be the port you are trying to reserve, keep in mind that the default port is `57110` and if the IDE (sclang) is up and running it will be bind on this one.
-
-### Wrong Parameters Values
- If your synth's parameters looks messy then this happens because you are probably using a trigger control (t_argument), preferably declare "t_" arguments before any other argument, during the compilation SC prioritise triggers and brings them on top.
-
-ie. Swap t_gate and bring it in front, do the same if you have more triggers on the same synthdef.
-
-```sclang
-|t_gate=1, out=0, amp=0.5, freq=200, rel=0.2, <s>t_gate=1</s>|
-```
-
-Set triggers first.
-
-```sclang
-|t_gate, t_trigger, t_something, out=0, amp=0.5, freq=200 ...| 
-```
 
 ### Unable To bind UDP port
 
