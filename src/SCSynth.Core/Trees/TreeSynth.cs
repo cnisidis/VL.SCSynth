@@ -12,7 +12,8 @@ public sealed class TreeSynth : TreeItem
     readonly List<Value> _values = [];
     readonly List<string> _triggers = [];
     SynthDef _def;
-    Synth? _held;
+    // The last played one is live too, like a voice under the fingers. Older ones ring out as they are.
+    Synth? _held, _newest;
     bool _hold, _defChanged, _valuesChanged, _release;
     int _maxSynths;
     int _plays;
@@ -78,7 +79,7 @@ public sealed class TreeSynth : TreeItem
     /// </summary>
     public void Release() => _release = true;
 
-    /// <summary>Sends 1 to a trigger control (a t_ argument) of the held synth, which falls back to 0 by itself.</summary>
+    /// <summary>Sends 1 to a trigger control (a t_ argument) of the held synth and the last played one. It falls back to 0 by itself.</summary>
     public void Trigger(string control)
     {
         if (!_triggers.Contains(control))
@@ -86,7 +87,8 @@ public sealed class TreeSynth : TreeItem
     }
 
     /// <summary>
-    /// Sets a control. The held synth follows. Played ones keep the values they started with, and new ones start with this one.
+    /// Sets a control. The held synth and the last played one follow. Older ones keep their values, and new ones start with
+    /// this one.
     /// </summary>
     public void Set(string control, float value) => Set(control, [value]);
 
@@ -120,7 +122,7 @@ public sealed class TreeSynth : TreeItem
     internal override Node Make(Group parent)
     {
         // The place itself was gone: the server has ended, or everything was freed. That is not the end of the synth by itself.
-        _held = null;
+        _held = _newest = null;
         HasEnded = false;
         return parent.AddSlot(_maxSynths);
     }
@@ -144,10 +146,19 @@ public sealed class TreeSynth : TreeItem
         }
         _defChanged &= !canPlay;
 
-        if (_held is not null && _valuesChanged)
+        // Values that change together with Play are for the new synth. Released ones fade out as they are.
+        if (_release || (canPlay && _plays > 0) || _newest is { State: NodeState.Ended })
+            _newest = null;
+
+        if (_valuesChanged)
             foreach (var value in _values)
                 if (value.Changed)
-                    value.SendTo(_held);
+                {
+                    if (_held is not null)
+                        value.SendTo(_held);
+                    if (_newest is not null)
+                        value.SendTo(_newest);
+                }
         if (_valuesChanged)
         {
             foreach (var value in _values)
@@ -156,7 +167,10 @@ public sealed class TreeSynth : TreeItem
         }
 
         foreach (var trigger in _triggers)
+        {
             _held?.Set(trigger, 1);
+            _newest?.Set(trigger, 1);
+        }
         if (_release)
             slot.ReleaseAllBut(_held);
 
@@ -165,14 +179,14 @@ public sealed class TreeSynth : TreeItem
             if (_hold && _held is null && !HasEnded)
                 _held = slot.Play(_def, Settings());
             for (; _plays > 0; _plays--)
-                slot.Play(_def, Settings());
+                _newest = slot.Play(_def, Settings());
         }
         DropEvents();
     }
 
     internal void Forget()
     {
-        _held = null;
+        _held = _newest = null;
         DropEvents();
     }
 

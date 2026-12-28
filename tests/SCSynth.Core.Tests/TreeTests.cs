@@ -102,7 +102,7 @@ public class TreeTests : IDisposable
     }
 
     [Fact]
-    public async Task EachPlayIsASynthWithTheValuesOfThatMoment()
+    public async Task TheLastPlayedSynthFollowsAndOlderOnesKeepTheirValues()
     {
         var synth = New("drone");
         for (int i = 1; i <= 3; i++)
@@ -111,11 +111,26 @@ public class TreeTests : IDisposable
             synth.Play();
             _tree.Update([synth]);
         }
-        synth.Set("freq", 100); // does not reach those that play
+        synth.Set("freq", 100);
         _tree.Update([synth]);
         Assert.Equal(3, synth.Count);
         var slot = await _fixture.TreeOf(synth.Node!.Id);
-        Assert.Equal([1.0, 2, 3], slot.Children.Select(s => s.Controls["freq"]));
+        Assert.Equal([1.0, 2, 100], slot.Children.Select(s => s.Controls["freq"]));
+    }
+
+    [Fact]
+    public async Task AReleasedSynthFadesOutAsItIs()
+    {
+        var synth = New("held");
+        synth.Set("freq", 1);
+        synth.Play();
+        _tree.Update([synth]);
+        await _server.SyncAsync();
+        synth.Release();
+        _tree.Update([synth]);
+        synth.Set("freq", 2);
+        _tree.Update([synth]);
+        Assert.Equal(1, (await _fixture.TreeOf(synth.Node!.Id)).Children.Single().Controls["freq"]);
     }
 
     [Fact]

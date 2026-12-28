@@ -50,7 +50,7 @@ internal sealed class SynthDescription : IVLNodeDescription, IInfo
         var hasGate = def.FindControl("gate") is not null;
         var pins = new List<PinDescription>
         {
-            new(Play, typeof(bool), false, "Starts a new synth with the values of this moment. " + (hasGate ? "It sounds until Release." : "It ends by its done action.")),
+            new(Play, typeof(bool), false, "Starts a new synth. The last one started follows the values, older ones keep theirs. " + (hasGate ? "It sounds until Release." : "It ends by its done action.")),
             new(Hold, typeof(bool), false, "Keeps one synth running. It follows the values. " + (hasGate ? "When switched off, it fades out." : "When switched off, it is freed at once.")),
         };
         if (hasGate)
@@ -66,7 +66,7 @@ internal sealed class SynthDescription : IVLNodeDescription, IInfo
                 name += " Control";
             pins.Add(control switch
             {
-                { Kind: ControlKind.Trigger } => new(name, typeof(bool), false, "Triggers the held synth.", control),
+                { Kind: ControlKind.Trigger } => new(name, typeof(bool), false, "Triggers the held synth and the last one started.", control),
                 { Defaults.Count: > 1 } => new(name, typeof(Spread<float>), control.Defaults.ToSpread(), $"Up to {control.Defaults.Count} values.", control),
                 { Kind: ControlKind.Initial } => new(name, typeof(float), control.Default, "Only read when a synth starts.", control),
                 _ => new(name, typeof(float), control.Default, "", control),
