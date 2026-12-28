@@ -34,14 +34,19 @@ public sealed class RootNode : IDisposable
 
     /// <param name="server">The server to play on.</param>
     /// <param name="input">Synths and groups, in the order in which they are calculated.</param>
-    public void Update(Server? server, [Pin(PinGroupKind = PinGroupKind.Collection, PinGroupDefaultCount = 2)] Spread<TreeItem>? input)
+    /// <param name="freeAll">Frees all synths at once, without a fade. Held ones start again.</param>
+    /// <param name="enabled">When switched off, all synths are freed and nothing plays. When switched on, held ones start again.</param>
+    public void Update(Server? server, [Pin(PinGroupKind = PinGroupKind.Collection, PinGroupDefaultCount = 2)] Spread<TreeItem>? input,
+        bool freeAll = false, bool enabled = true)
     {
         if (_tree?.Server != server)
         {
             _tree?.Update([]);
             _tree = server is null ? null : new(server);
         }
-        Copy(input, _items);
+        if (freeAll)
+            _tree?.FreeAll();
+        Copy(enabled ? input : null, _items);
         _tree?.Update(_items);
     }
 

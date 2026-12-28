@@ -172,6 +172,27 @@ public class TreeTests : IDisposable
     }
 
     [Fact]
+    public async Task FreeAllStartsHeldSynthsNewAndEndsPlayedOnes()
+    {
+        var held = New("drone", true);
+        var played = New("drone");
+        TreeItem[] items = [held, new TreeGroup { Items = [played] }];
+        played.Play();
+        _tree.Update(items);
+        await _server.SyncAsync();
+        var before = ((Slot)held.Node!).Synths.Single();
+        for (int i = 0; i < 2; i++) // also twice in a row
+        {
+            _tree.FreeAll();
+            _tree.Update(items);
+        }
+        Assert.Equal((1, 0), (held.Count, played.Count));
+        await Same(items);
+        await ServerFixture.Until(() => before.State == NodeState.Ended);
+        Assert.False(held.HasEnded);
+    }
+
+    [Fact]
     public async Task EachTriggerReachesTheHeldSynth()
     {
         var to = _server.AllocateControlBus();

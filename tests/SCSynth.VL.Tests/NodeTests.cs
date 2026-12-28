@@ -103,6 +103,7 @@ public sealed class NodeTests : IDisposable
         using var busNode = new ControlBusNode();
         var read = new ReadBusNode();
         ControlBus? bus = null;
+        var enabled = true;
         var values = Spread<float>.Empty;
         PinOf(relay, relayPins, "Hold").Value = true;
         PinOf(relay, relayPins, "Value").Value = 5f;
@@ -114,7 +115,7 @@ public sealed class NodeTests : IDisposable
             ping.Update();
             relay.Update();
             var items = group.Update(Spread.Create(ItemOf(relay), null!));
-            _root.Update(_server, Spread.Create(ItemOf(ping), items));
+            _root.Update(_server, Spread.Create(ItemOf(ping), items), enabled: enabled);
             values = read.Update(bus);
         }
 
@@ -128,6 +129,11 @@ public sealed class NodeTests : IDisposable
         Frame();
         Assert.Equal(1, ping.Outputs[1].Value);
         await Frames(() => (int)ping.Outputs[1].Value! == 0, Frame);
+
+        enabled = false;
+        await Frames(() => (int)relay.Outputs[1].Value! == 0, Frame);
+        enabled = true;
+        await Frames(() => (int)relay.Outputs[1].Value! == 1, Frame);
 
         // Ended by another program. The node starts it again, and the patch goes on.
         var before = _server;

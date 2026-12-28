@@ -17,7 +17,7 @@ part of the VL.SCSynth package yet.**
 | Node | What it does |
 | --- | --- |
 | Server | Starts scsynth, and starts it again if it ends by itself |
-| Root | Plays what is connected to it, in the order of its pins |
+| Root | Plays what is connected to it, in the order of its pins. **Free All** frees all synths at once; held ones start again. With **Enabled** off, nothing plays |
 | Group | Puts synths and groups into a group |
 | *each SynthDef* | **Play** starts a new synth each time. **Hold** keeps one running that follows the pins. **Release** (only with a gate) lets played synths fade out. **Max Synths** limits how many sound at once |
 | AudioBus, ControlBus | Take free channels. Connect Index to a pin such as Out |

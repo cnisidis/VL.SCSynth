@@ -77,6 +77,16 @@ public sealed class NodeTree(Server server)
         _items.RemoveRange(kept, _items.Count - kept);
     }
 
+    /// <summary>
+    /// Frees all synths at once, without a fade. The next update makes the tree again: held synths start new, played ones are gone.
+    /// </summary>
+    public void FreeAll()
+    {
+        if (_group is { State: not NodeState.Ended })
+            _group.Free();
+        _group = null;
+    }
+
     // Marks all items, so that a mistake is found before anything is changed.
     void Check(IReadOnlyList<TreeItem> items)
     {
