@@ -327,6 +327,14 @@ public sealed class Server : IAsyncDisposable
 
     internal bool IsLoaded(SynthDef def) => _synthDefs.ContainsKey(def.Name);
 
+    // Another program can free everything, and a server that quits reports all nodes as ended shortly before it is gone.
+    internal Group LiveRoot()
+    {
+        if (_root!.State == NodeState.Ended)
+            _root = new Group(this, null);
+        return _root;
+    }
+
     internal int Register(Node node)
     {
         // Each client has its own range of ids, as in sclang: 26 bits below the number of the client.

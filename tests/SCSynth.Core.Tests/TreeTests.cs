@@ -193,6 +193,28 @@ public class TreeTests : IDisposable
     }
 
     [Fact]
+    public async Task ATreeFreedByAnotherProgramComesBack()
+    {
+        await using var server = await Server.ConnectAsync(port: ServerFixture.Port);
+        var tree = new NodeTree(server);
+        var held = New("drone", true);
+        await ServerFixture.Until(() => { tree.Update([held]); return held.Node!.State == NodeState.Running && held.Count == 1; });
+        var root = server.Root;
+        using (var other = new System.Net.Sockets.UdpClient())
+        {
+            var writer = new Osc.OscWriter();
+            writer.Begin("/n_free").Add(root.Id).End();
+            other.Connect("127.0.0.1", ServerFixture.Port);
+            other.Send(writer.Written.Span);
+        }
+        // Updates go on while the nodes end one after the other.
+        await ServerFixture.Until(() => { tree.Update([held]); return root.State == NodeState.Ended; });
+        tree.Update([held]);
+        Assert.False(held.HasEnded);
+        await ServerFixture.Until(() => { tree.Update([held]); return held.Node!.State == NodeState.Running && held.Count == 1; });
+    }
+
+    [Fact]
     public async Task EachTriggerReachesTheHeldSynth()
     {
         var to = _server.AllocateControlBus();

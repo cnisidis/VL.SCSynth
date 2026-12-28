@@ -49,7 +49,7 @@ public sealed class NodeTree(Server server)
         }
 
         if (_group is not { State: not NodeState.Ended })
-            _group = Server.Root.AddGroup();
+            _group = Server.LiveRoot().AddGroup();
         Arrange(_group, items);
 
         // This comes last, when everything that stays has left the groups that go.

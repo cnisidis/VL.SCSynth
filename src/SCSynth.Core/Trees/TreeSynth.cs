@@ -119,7 +119,9 @@ public sealed class TreeSynth : TreeItem
 
     internal override Node Make(Group parent)
     {
+        // The place itself was gone: the server has ended, or everything was freed. That is not the end of the synth by itself.
         _held = null;
+        HasEnded = false;
         return parent.AddSlot(_maxSynths);
     }
 
